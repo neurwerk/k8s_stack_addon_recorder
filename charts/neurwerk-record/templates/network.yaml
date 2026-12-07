@@ -1,0 +1,32 @@
+{{- $r := .Values.neurwerkRecord -}}
+{{- if or (empty $r.issuerAddresses) (empty $r.gatewayAddresses) }}{{ fail "set issuerAddresses and gatewayAddresses to the approved HTTPS endpoint addresses" }}{{ end }}
+{{- range $component := list "backend" "downloads" }}
+{{- if or (eq $component "backend") $r.downloads.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: neurwerk-record-{{ $component }}, namespace: {{ $.Release.Namespace }}}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: neurwerk-record, app.kubernetes.io/component: {{ $component }}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to:
+        {{- $addresses := $r.issuerAddresses }}
+        {{- if eq $component "backend" }}{{ $addresses = concat $addresses $r.gatewayAddresses }}{{ end }}
+        {{- range uniq $addresses }}
+        {{- if not (regexMatch `(/32|/128)$` .) }}{{ fail "only single-host HTTPS endpoint CIDRs are allowed" }}{{ end }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports: [{protocol: TCP, port: 443}]
+{{- end }}
+{{- end }}

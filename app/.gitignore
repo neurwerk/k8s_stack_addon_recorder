@@ -1,0 +1,6 @@
+/target/
+/backend/target/
+/dist/
+/gen/
+/llm_docs/
+.DS_Store

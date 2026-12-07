@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>neurwerk.record</title><link rel="stylesheet" href="style.css"><script defer src="settings.js"></script><script type="module" src="app.js"></script></head>
+<body><main id="settingsPage" aria-labelledby="settingsHeading" hidden>
+<button id="backToRecorder">← Back to recorder</button>
+<h1 id="settingsHeading" tabindex="-1">Settings</h1>
+<section><label for="playbackQuality">Playback recording quality</label>
+<select id="playbackQuality">
+<option value="native">Native — keep device rate and channels</option>
+<option value="fullband">High quality — require 44.1 kHz or higher</option>
+<option value="speech">Compact speech — up to 16 kHz, mono</option>
+</select>
+<output id="qualityStatus" role="status"></output></section>
+<div id="managedSettings">
+<h2>Organization connection</h2>
+<label for="organization">Studio address</label><input id="organization" type="url" placeholder="https://studio.example.com" spellcheck="false">
+<div id="gatewayLogin" hidden><label for="desktopClient">Keycloak desktop client ID (for manual sign-in)</label><input id="desktopClient" spellcheck="false"></div>
+<button id="login" disabled>Sign in using browser</button> <button id="logout" hidden>Sign out</button>
+<p id="accountStatus" role="status"></p>
+</div>
+<fieldset id="directSettings" hidden>
+<legend>Direct connection</legend>
+<label for="whisperUrl">Whisper transcription URL (HTTP or HTTPS)</label>
+<input id="whisperUrl" type="url" autocomplete="off" spellcheck="false">
+<label for="whisperKey">Whisper API key (optional)</label>
+<input id="whisperKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep any saved key">
+<label for="diarUrl">Nemotron diarization URL (WS or WSS)</label>
+<input id="diarUrl" type="url" autocomplete="off" spellcheck="false">
+<label for="diarKey">Diarization API key (optional)</label>
+<input id="diarKey" type="password" autocomplete="new-password" placeholder="Leave blank to keep any saved key">
+<div class="settingPair"><div>
+<label for="liveChunk">Whisper update interval</label>
+<select id="liveChunk">
+<option value="500">0.5 seconds</option><option value="1000">1 second</option>
+<option value="2000" selected>2 seconds (default)</option><option value="3000">3 seconds</option>
+<option value="5000">5 seconds</option></select></div><div>
+<label for="whisperContext">Whisper audio context</label><select id="whisperContext"></select>
+</div></div>
+<label for="speakerFlush">Nemotron speaker finalization interval</label>
+<select id="speakerFlush"><option value="500">0.5 seconds</option><option value="1000">1 second</option>
+<option value="2000">2 seconds</option><option value="5000" selected>5 seconds (default)</option><option value="10000">10 seconds</option></select>
+<output id="directSettingsStatus" role="status"></output>
+<output id="permissions" aria-live="polite"></output>
+<div class="settingsActions"><button id="checkPermissions">Check permissions</button>
+<button id="saveDirectSettings">Save settings</button></div></fieldset>
+</main>
+<main id="recorderPage" aria-label="Recorder">
+<section><label for="mic">Recording device</label><select id="mic"></select>
+<meter id="m0" aria-label="Microphone level" min="0" max="60" value="0"></meter>
+<output id="s0">Idle</output></section>
+<section><label for="playback">Playback device</label><select id="playback"></select>
+<meter id="m1" aria-label="Playback level" min="0" max="60" value="0"></meter>
+<output id="s1">Idle</output></section>
+<section><h2>Controls</h2>
+<div class="transport">
+<button id="record" aria-label="Record" title="Record">●</button>
+<button id="pause" aria-label="Pause recording" title="Pause recording">Ⅱ</button>
+<button id="stop" aria-label="Stop" title="Stop">■</button>
+<button id="play" aria-label="Play recording" title="Play recording">▶</button>
+<button id="live" aria-label="Enable live transcription" title="Enable live transcription" aria-pressed="false" hidden>CC</button>
+</div>
+<p id="clipStatus" class="stateLine" data-state="idle" role="status">Idle</p>
+<p id="clipStats">0:00 · 16-bit PCM</p>
+<p id="destination">Loading organization settings…</p>
+<p id="policy"></p>
+</section>
+<section id="transcriptCard" hidden><h2>Transcript</h2>
+<div class="languageChoice"><label for="language">Language</label>
+<select id="language"><option value="">Auto-detect</option></select></div>
+<output id="liveLag"></output>
+<div id="speakerStatus"></div>
+<p id="transcriptStatus" class="stateLine" role="status"></p><ol id="phrases"></ol></section>
+<section><div class="recordingsHeading"><h2>Recordings</h2><button id="addRecording" title="Import a WAV recording">+ Add</button></div>
+<div id="managedConsent" hidden><label><input id="uploadConsent" type="checkbox" disabled> Participants agreed to transcription.</label></div>
+<div id="savedRecordings"></div>
+<template id="channelTable"><div class="tableScroll"><table><thead><tr><th>ID</th><th>Date &amp; time</th><th>Length</th><th>Size</th><th>Transcribe</th><th aria-label="Expand recording"></th></tr></thead><tbody></tbody></table></div></template>
+<dialog id="advancedTranscript" aria-labelledby="advancedTitle"><form method="dialog">
+<h2 id="advancedTitle">Advanced transcript</h2>
+<label for="archiveLanguage">Language</label><select id="archiveLanguage"><option value="">Auto-detect</option></select>
+<div class="settingsActions"><button value="cancel">Cancel</button><button value="start">Transcribe</button></div>
+</form></dialog>
+<dialog id="renameRecording" aria-labelledby="renameTitle"><form method="dialog">
+<h2 id="renameTitle">Recording name</h2>
+<input id="recordingName" aria-label="Recording name" maxlength="255" required>
+<div class="settingsActions"><button value="cancel" formnovalidate>Cancel</button><button value="save">Save</button></div>
+</form></dialog>
+<p id="archiveStatus" class="stateLine" role="status"></p></section>
+<p role="status" id="notice"></p>
+<footer><button id="openSettings">Settings</button> <button id="restart">Restart app</button></footer>
+</main>
+<footer id="appVersion" hidden></footer>
+</body></html>

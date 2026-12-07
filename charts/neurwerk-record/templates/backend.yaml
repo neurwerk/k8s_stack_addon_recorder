@@ -1,0 +1,47 @@
+{{- $r := .Values.neurwerkRecord -}}
+{{- $issuer := trimSuffix "/" (required "issuer is required" $r.issuer) -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: neurwerk-record, namespace: {{ .Release.Namespace }}}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: neurwerk-record, app.kubernetes.io/component: backend}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: neurwerk-record, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: backend}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "neurwerk-record.podSecurity" . | nindent 8 }}
+      containers:
+        - name: backend
+          image: {{ $r.backendImage | quote }}
+          ports: [{name: http, containerPort: 8080}]
+          securityContext:
+            {{- include "neurwerk-record.containerSecurity" . | nindent 12 }}
+          env:
+            - {name: RECORDER_BIND, value: "0.0.0.0:8080"}
+            - {name: RECORDER_ORG, value: {{ required "organizationId is required" $r.organizationId | quote }}}
+            - {name: RECORDER_ORG_NAME, value: {{ required "organizationName is required" $r.organizationName | quote }}}
+            - {name: RECORDER_ORIGIN, value: {{ printf "https://%s" (include "neurwerk-record.host" .) | quote }}}
+            - {name: RECORDER_ISSUER, value: {{ $issuer | quote }}}
+            - {name: RECORDER_INTROSPECTION_URL, value: {{ printf "%s/protocol/openid-connect/token/introspect" $issuer | quote }}}
+            - {name: RECORDER_INTROSPECTION_CLIENT, value: neurwerk-record-api}
+            - name: RECORDER_INTROSPECTION_SECRET
+              valueFrom: {secretKeyRef: {name: neurwerk-record-runtime, key: clientSecret}}
+            - {name: RECORDER_AUDIENCE, value: neurwerk-record-api}
+            - {name: RECORDER_DESKTOP_CLIENT, value: {{ required "desktopClientId is required" $r.desktopClientId | quote }}}
+            - {name: RECORDER_ALLOWED_GROUP, value: {{ required "allowedGroup is required" $r.allowedGroup | quote }}}
+            - {name: RECORDER_RETENTION_NOTICE, value: {{ required "retentionNotice is required" $r.retentionNotice | quote }}}
+            - {name: RECORDER_GATEWAY_ORIGIN, value: {{ required "gatewayOrigin is required" $r.gatewayOrigin | quote }}}
+          readinessProbe: {httpGet: {path: /healthz, port: http}}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: neurwerk-record, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app.kubernetes.io/name: neurwerk-record, app.kubernetes.io/component: backend}
+  ports: [{name: http, port: 8080, targetPort: http}]

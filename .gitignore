@@ -1,0 +1,7 @@
+/llm_todos/
+.DS_Store
+/.ci/
+/tooling/.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/

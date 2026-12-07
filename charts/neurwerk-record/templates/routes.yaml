@@ -1,0 +1,32 @@
+# The Studio HTTPS listener accepts HTTPRoutes from its own namespace.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: neurwerk-record, namespace: frontend-studio}
+spec:
+  parentRefs: [{name: frontend-studio-gateway, sectionName: websecure}]
+  hostnames: [{{ include "neurwerk-record.host" . | quote }}]
+  rules:
+    - matches:
+        {{- range list "/.well-known/neurwerk-record" "/v1/profile" "/v1/batch" }}
+        - {method: GET, path: {type: Exact, value: {{ . | quote }}}}
+        {{- end }}
+      backendRefs: [{name: neurwerk-record, namespace: {{ .Release.Namespace }}, port: 8080}]
+    {{- if .Values.neurwerkRecord.downloads.enabled }}
+    - matches:
+        - {path: {type: PathPrefix, value: /downloads/neurwerk-record/auth}}
+        {{- range $suffix := list "macos-universal.dmg" "windows-x64.msi" }}
+        - {path: {type: Exact, value: /downloads/neurwerk-record/neurwerk-record-{{ $.Values.neurwerkRecord.downloads.version }}-{{ $suffix }}}}
+        {{- end }}
+      backendRefs: [{name: neurwerk-record-downloads, namespace: {{ .Release.Namespace }}, port: 8080}]
+    {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata: {name: neurwerk-record-studio, namespace: {{ .Release.Namespace }}}
+spec:
+  from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: frontend-studio}]
+  to:
+    - {group: "", kind: Service, name: neurwerk-record}
+    {{- if .Values.neurwerkRecord.downloads.enabled }}
+    - {group: "", kind: Service, name: neurwerk-record-downloads}
+    {{- end }}

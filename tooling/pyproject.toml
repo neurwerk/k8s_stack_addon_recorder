@@ -1,0 +1,35 @@
+[project]
+name = "neurwerk-record-tooling"
+version = "0.1.0"
+description = "Recorder add-on release validation"
+requires-python = ">=3.12"
+dependencies = ["k8s-stack-tooling==0.22.2"]
+
+[tool.uv.sources]
+k8s-stack-tooling = {url = "https://github.com/neurwerk/k8s_stack_tooling/releases/download/v0.22.2/k8s_stack_tooling-0.22.2-py3-none-any.whl"}
+
+[project.scripts]
+neurwerk-record-validate = "neurwerk_record_tooling.cli:main"
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8", "PyYAML>=6.0,<7", "ruff>=0.15.17", "ty>=0.0.49"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 96
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["neurwerk_record_tooling"]
+
+[tool.ty.src]
+include = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

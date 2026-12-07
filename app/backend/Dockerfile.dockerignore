@@ -1,0 +1,10 @@
+**
+!shared/
+!shared/*.rs
+!backend/
+!backend/Cargo.toml
+!backend/Cargo.lock
+!backend/src/
+!backend/src/*.rs
+!backend/LICENSES/
+!backend/LICENSES/*.txt

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "neurwerk.record",
+  "version": "0.1.0",
+  "identifier": "com.neurwerk.record",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{ "title": "neurwerk.record", "width": 760, "height": 780 }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'",
+      "capabilities": [
+        { "identifier": "display-version", "windows": ["main"], "permissions": ["core:app:allow-version"] }
+      ]
+    }
+  }
+}

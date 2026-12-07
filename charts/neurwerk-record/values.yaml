@@ -1,0 +1,24 @@
+# Supplied by client-values and neurwerk-record-product-values when selected.
+frontendStudio:
+  studio:
+    hostname: ""
+neurwerkRecord:
+  organizationId: ""
+  organizationName: ""
+  issuer: ""
+  # Approved public PKCE client with a loopback callback, groups claim, and
+  # neurwerk-record-api + agentgateway audiences. Never use a shared runtime key.
+  desktopClientId: ""
+  allowedGroup: ""
+  retentionNotice: ""
+  gatewayOrigin: ""
+  # Approved HTTPS endpoint IPs, not entire cluster networks.
+  issuerAddresses: []
+  gatewayAddresses: []
+  backendImage: ghcr.io/neurwerk/k8s-stack-addon-recorder-backend:0.1.0
+  downloads:
+    enabled: false
+    version: ""
+    claimName: ""
+    # Realm role emitted by the approved confidential client in addon_roles.
+    role: ""

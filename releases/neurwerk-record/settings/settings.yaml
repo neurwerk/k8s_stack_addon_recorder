@@ -1,0 +1,12 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: neurwerk-record-identity-settings, namespace: auth-keycloak}
+spec:
+  interval: 5m
+  chart:
+    spec:
+      chart: ./charts/neurwerk-record/identity
+      sourceRef: {kind: GitRepository, name: neurwerk-record-addon, namespace: flux-system}
+  valuesFrom:
+    - {kind: ConfigMap, name: client-values}
+    - {kind: ConfigMap, name: neurwerk-record-product-values}

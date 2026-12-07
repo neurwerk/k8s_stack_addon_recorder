@@ -1,0 +1,14 @@
+{{- $origin := printf "https://%s" (required "Studio hostname is required" .Values.frontendStudio.studio.hostname) }}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: neurwerk-record-oidc-settings, namespace: {{ .Release.Namespace }}}
+data:
+  values.yaml: |
+    authentication:
+      clientId: neurwerk-record-api
+      clientType: confidential
+      redirectUris: [{{ printf "%s/downloads/neurwerk-record/auth/callback" $origin | quote }}]
+      webOrigins: [{{ $origin | quote }}]
+      realmRoles: [{{ required "set the approved recorder download role" .Values.neurwerkRecord.downloads.role | quote }}]
+      roleClaim: addon_roles
+      mode: login-only

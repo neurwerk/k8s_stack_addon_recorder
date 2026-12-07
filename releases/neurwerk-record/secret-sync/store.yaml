@@ -1,0 +1,51 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: neurwerk-record-external-secrets
+  namespace: neurwerk-record
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts/token"]
+    resourceNames: ["neurwerk-record-external-secrets"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: neurwerk-record-external-secrets
+  namespace: neurwerk-record
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: neurwerk-record-external-secrets}
+subjects:
+  - kind: ServiceAccount
+    name: infra-external-secrets
+    namespace: infra-external-secrets
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: neurwerk-record-external-secrets
+  namespace: neurwerk-record
+automountServiceAccountToken: false
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: neurwerk-record-openbao-secret-store
+  namespace: neurwerk-record
+spec:
+  provider:
+    vault:
+      server: https://infra-openbao.infra-openbao.svc:8200
+      path: secret
+      version: v2
+      caProvider:
+        type: ConfigMap
+        name: infra-openbao-ca-bundle
+        key: ca.crt
+      auth:
+        kubernetes:
+          mountPath: kubernetes
+          role: addon-neurwerk-record-runtime
+          serviceAccountRef:
+            name: neurwerk-record-external-secrets
+            audiences: [openbao]
