@@ -15,7 +15,7 @@ neurwerkRecord:
   # Approved HTTPS endpoint IPs, not entire cluster networks.
   issuerAddresses: []
   gatewayAddresses: []
-  backendImage: ghcr.io/neurwerk/k8s-stack-addon-recorder-backend:0.1.0
+  backendImage: ghcr.io/neurwerk/k8s-stack-addon-recorder-backend:0.1.0@sha256:7565da1706b24ce1b90d4259b09652185653b7ae0586bb48d43bd5dcf7280054
   downloads:
     enabled: false
     version: ""
