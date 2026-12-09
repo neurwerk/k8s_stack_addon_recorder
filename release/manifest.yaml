@@ -2,7 +2,7 @@ apiVersion: addons.neurwerk.com/v1alpha2
 kind: AddonRelease
 metadata: {name: neurwerk-record}
 spec:
-  version: 0.1.1
+  version: 0.1.2
   status: ready
   sourceName: neurwerk-record-addon
   configurationKey: neurwerkRecord

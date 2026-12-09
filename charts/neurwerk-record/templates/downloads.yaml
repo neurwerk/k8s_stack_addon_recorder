@@ -23,6 +23,7 @@ spec:
           args:
             - --http-address=0.0.0.0:8080
             - --provider=oidc
+            - --skip-provider-button=true
             - --client-id=neurwerk-record-downloads
             - --oidc-issuer-url={{ trimSuffix "/" $r.issuer }}
             - --scope=openid profile email
