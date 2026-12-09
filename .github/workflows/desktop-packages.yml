@@ -1,0 +1,156 @@
+name: Desktop packages
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      signed: ${{ steps.source.outputs.signed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version app/tauri.conf.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$(python3 -c 'import tomllib; print(tomllib.load(open("app/Cargo.toml","rb"))["package"]["version"])')" == "$version" ]]
+          signed=false
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]]
+            tag=$(git rev-parse "$GITHUB_REF")
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag" |
+              jq -e --arg sha "$(git rev-parse HEAD)" '.verification.verified and .object.type == "commit" and .object.sha == $sha'
+            git merge-base --is-ancestor HEAD origin/main
+            signed=true
+          else
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: source
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    environment: ${{ needs.source.outputs.signed == 'true' && 'release' || 'desktop-candidate' }}
+    defaults:
+      run:
+        working-directory: app
+        shell: bash
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      SIGNED: ${{ needs.source.outputs.signed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Package universal Mac application
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_KEY_ID: ${{ vars.APPLE_KEY_ID }}
+          APPLE_ISSUER_ID: ${{ vars.APPLE_ISSUER_ID }}
+        run: bash packaging/macos.sh
+      - name: Build Windows x64 application
+        if: runner.os == 'Windows'
+        run: |
+          python packaging/notices.py x86_64-pc-windows-msvc 'Third Party Notices.txt'
+          npm install --prefix "$RUNNER_TEMP/desktop-cli" --no-audit --no-fund @tauri-apps/cli@2.13.0
+          "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" build --ci --no-bundle --config packaging/windows.json -- --locked --no-default-features
+      - name: Ensure Azure CLI is available on the Mac release runner
+        if: runner.os == 'macOS' && env.SIGNED == 'true'
+        run: command -v az >/dev/null || brew install azure-cli
+      - name: Authenticate release identity
+        if: env.SIGNED == 'true'
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Windows executable before packaging
+        if: runner.os == 'Windows' && env.SIGNED == 'true'
+        uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\app\target\release\neurwerk-record.exe
+      - name: Package existing executable in MSI
+        if: runner.os == 'Windows'
+        run: |
+          "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" bundle --ci --no-binary-patching --bundles msi --config packaging/windows.json
+          installers=(target/release/bundle/msi/*.msi)
+          [[ ${#installers[@]} == 1 ]]
+          mkdir -p dist
+          suffix=""
+          if [[ "$SIGNED" != true ]]; then suffix=-unsigned; fi
+          cp "${installers[0]}" "dist/neurwerk-record-$VERSION-windows-x64$suffix.msi"
+      - name: Sign final MSI
+        if: runner.os == 'Windows' && env.SIGNED == 'true'
+        uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\app\dist
+          files-folder-filter: msi
+      - name: Verify executable and installer signatures and timestamps
+        if: runner.os == 'Windows' && env.SIGNED == 'true'
+        shell: pwsh
+        run: |
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+          $tool = Get-ChildItem "$sdk\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $msi = (Resolve-Path "dist\neurwerk-record-$env:VERSION-windows-x64.msi").Path
+          & $tool.FullName verify /pa /all /tw $msi
+          if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed" }
+          $payload = Join-Path $env:RUNNER_TEMP "msi-payload"
+          $extract = Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$payload`"" -Wait -PassThru
+          if ($extract.ExitCode -ne 0) { throw "MSI extraction failed: $($extract.ExitCode)" }
+          $expected = (Get-FileHash "target\release\neurwerk-record.exe").Hash
+          $matchesInMsi = @(Get-ChildItem $payload -Recurse -File -Filter *.exe | Where-Object { (Get-FileHash $_.FullName).Hash -eq $expected })
+          if ($matchesInMsi.Count -ne 1) { throw "MSI must contain the exact signed recorder executable" }
+          & $tool.FullName verify /pa /all /tw $matchesInMsi[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "Packaged executable signature verification failed" }
+      - name: Checksum final package
+        run: |
+          cd dist
+          for file in *.dmg *.msi; do
+            [[ -f "$file" ]] || continue
+            python -c 'import hashlib,sys; p=sys.argv[1]; print(hashlib.file_digest(open(p,"rb"), "sha256").hexdigest()+"  "+p)' "$file" > "$file.sha256"
+          done
+      - name: Retain unsigned test candidate
+        if: env.SIGNED == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-${{ matrix.os }}-${{ env.VERSION }}
+          path: app/dist/*-unsigned.*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Stage verified files privately for acceptance testing
+        if: env.SIGNED == 'true'
+        env:
+          STORAGE_ACCOUNT: ${{ vars.RELEASE_STORAGE_ACCOUNT }}
+          CONTAINER: ${{ vars.RELEASE_STORAGE_CONTAINER }}
+        run: |
+          : "${STORAGE_ACCOUNT:?}" "${CONTAINER:?}"
+          access=$(az storage container show --account-name "$STORAGE_ACCOUNT" --name "$CONTAINER" --auth-mode login --query properties.publicAccess -o tsv)
+          [[ -z "$access" || "$access" == None ]]
+          az storage blob upload-batch --account-name "$STORAGE_ACCOUNT" --auth-mode login \
+            --destination "$CONTAINER" --destination-path "$VERSION/$GITHUB_RUN_ID/$RUNNER_OS/$GITHUB_RUN_ATTEMPT" \
+            --source dist --overwrite false --output none

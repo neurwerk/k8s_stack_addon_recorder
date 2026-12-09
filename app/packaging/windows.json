@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "active": true,
+    "icon": ["icons/icon.ico"],
+    "resources": ["Third Party Notices.txt"],
+    "targets": ["msi"]
+  }
+}
