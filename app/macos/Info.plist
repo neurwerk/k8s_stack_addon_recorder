@@ -4,6 +4,8 @@
   <key>CFBundleExecutable</key><string>neurwerk-record</string>
   <key>CFBundleIdentifier</key><string>com.neurwerk.record</string>
   <key>CFBundleName</key><string>neurwerk.record</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>de</string><string>nl</string></array>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>CFBundleVersion</key><string>1</string>

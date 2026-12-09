@@ -55,11 +55,22 @@ pub async fn discover_recorder(studio: String) -> Result<Organization> {
     {
         return Err("Enter the Studio HTTPS origin without a page path");
     }
-    let response = http()?
-        .get(url.join("/.well-known/neurwerk-record").unwrap())
-        .send()
-        .await
-        .map_err(|_| "Studio discovery unavailable")?;
+    let client = http()?;
+    let endpoint = url.join("/.well-known/neurwerk-record").unwrap();
+    let fetch = || client.get(endpoint.clone()).send();
+    let response = match fetch().await {
+        Ok(response) => response,
+        Err(_) => {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            fetch().await.map_err(|error| {
+                if error.is_timeout() {
+                    "The recorder timed out connecting to Studio."
+                } else {
+                    "The recorder could not connect to Studio from this device."
+                }
+            })?
+        }
+    };
     if response.status() != reqwest::StatusCode::OK {
         return Err("Studio did not publish recorder settings at /.well-known/neurwerk-record");
     }
@@ -88,10 +99,44 @@ pub fn direct_transcription_enabled() -> Result<bool> {
 
 #[derive(Clone)]
 struct Account {
+    studio: String,
     org: Organization,
     token: String,
     refresh_token: Option<String>,
     token_url: Url,
+}
+#[derive(Serialize, Deserialize)]
+struct SavedSession {
+    studio: String,
+    org: Organization,
+    refresh_token: String,
+}
+
+fn session_entry() -> Result<keyring::Entry> {
+    keyring::Entry::new("neurwerk.record", "studio-session")
+        .map_err(|_| "Device credential store unavailable")
+}
+
+fn forget_session() -> Result<()> {
+    match session_entry()?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(_) => Err("Could not remove saved sign-in from the device credential store"),
+    }
+}
+
+fn remember_session(studio: &str, org: &Organization, refresh_token: Option<&str>) -> Result<()> {
+    let Some(token) = refresh_token else {
+        return forget_session();
+    };
+    let saved = SavedSession {
+        studio: studio.to_owned(),
+        org: org.clone(),
+        refresh_token: token.to_owned(),
+    };
+    let bytes = serde_json::to_vec(&saved).map_err(|_| "Cannot save sign-in")?;
+    session_entry()?
+        .set_secret(&bytes)
+        .map_err(|_| "Could not save sign-in in the device credential store")
 }
 #[derive(Default)]
 struct Session {
@@ -220,7 +265,7 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String> {
     }
 }
 
-async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url, Url)> {
+async fn oidc_endpoints(issuer_url: &str) -> Result<(Url, Url, Url)> {
     let client = http()?;
     let issuer = https(issuer_url)?;
     let discovery: Discovery = client
@@ -236,7 +281,7 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url,
         .json()
         .await
         .map_err(|_| "Invalid sign-in metadata")?;
-    let mut browser = https(&discovery.authorization_endpoint)?;
+    let browser = https(&discovery.authorization_endpoint)?;
     let token_url = https(&discovery.token_endpoint)?;
     let userinfo_url = https(&discovery.userinfo_endpoint)?;
     if userinfo_url.origin() != issuer.origin()
@@ -246,6 +291,12 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url,
     {
         return Err("Untrusted sign-in endpoints");
     }
+    Ok((browser, token_url, userinfo_url))
+}
+
+async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url, Url)> {
+    let client = http()?;
+    let (mut browser, token_url, userinfo_url) = oidc_endpoints(issuer_url).await?;
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|_| "Cannot open local sign-in callback")?;
@@ -308,8 +359,13 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url,
     Ok((token, token_url, userinfo_url))
 }
 
-async fn login(org: Organization) -> Result<(Account, Identity)> {
-    let (token, token_url, userinfo_url) = browser_token(&org.issuer, &org.client_id).await?;
+async fn identify(
+    studio: String,
+    org: Organization,
+    token: Token,
+    token_url: Url,
+    userinfo_url: Url,
+) -> Result<(Account, Identity)> {
     #[derive(Deserialize)]
     struct UserInfo {
         sub: String,
@@ -333,6 +389,7 @@ async fn login(org: Organization) -> Result<(Account, Identity)> {
     };
     Ok((
         Account {
+            studio,
             org,
             token: token.access_token,
             token_url,
@@ -348,7 +405,7 @@ pub async fn sign_in(
     confirmed: Organization,
     accounts: State<'_, Accounts>,
 ) -> Result<Identity> {
-    let org = discover_recorder(studio).await?;
+    let org = discover_recorder(studio.clone()).await?;
     if org != confirmed {
         return Err("Studio settings changed. Review the destination again.");
     }
@@ -359,7 +416,17 @@ pub async fn sign_in(
         }
         session.signing_in = true;
     }
-    let result = login(org).await;
+    let result: Result<_> = async {
+        let (token, endpoint, userinfo) = browser_token(&org.issuer, &org.client_id).await?;
+        let (account, identity) = identify(studio, org, token, endpoint, userinfo).await?;
+        remember_session(
+            &account.studio,
+            &account.org,
+            account.refresh_token.as_deref(),
+        )?;
+        Ok((account, identity))
+    }
+    .await;
     let mut session = accounts.0.lock().unwrap();
     session.signing_in = false;
     let (account, profile) = result?;
@@ -368,14 +435,65 @@ pub async fn sign_in(
 }
 
 #[tauri::command]
-pub fn sign_out(accounts: State<'_, Accounts>) {
+pub async fn restore_sign_in(
+    accounts: State<'_, Accounts>,
+) -> Result<Option<(String, Organization, Identity)>> {
+    {
+        let mut session = accounts.0.lock().unwrap();
+        if session.account.is_some() || session.signing_in {
+            return Err("Sign-in already active");
+        }
+        session.signing_in = true;
+    }
+    let result = async {
+        let bytes = match session_entry()?.get_secret() {
+            Ok(bytes) => bytes,
+            Err(keyring::Error::NoEntry) => return Ok(None),
+            Err(_) => return Err("Cannot read saved sign-in from the device credential store"),
+        };
+        let saved: SavedSession =
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid saved sign-in. Sign in again.")?;
+        let org = discover_recorder(saved.studio.clone()).await?;
+        if org != saved.org {
+            return Err("Studio settings changed. Sign in again.");
+        }
+        let (_, endpoint, userinfo) = oidc_endpoints(&org.issuer).await?;
+        let mut token = renew_token(&endpoint, &org.client_id, &saved.refresh_token).await?;
+        if token.refresh_token.is_some() {
+            remember_session(&saved.studio, &org, token.refresh_token.as_deref())?;
+        } else {
+            token.refresh_token = Some(saved.refresh_token);
+        }
+        identify(saved.studio, org, token, endpoint, userinfo)
+            .await
+            .map(Some)
+    }
+    .await;
     let mut session = accounts.0.lock().unwrap();
+    session.signing_in = false;
+    Ok(result?.map(|(account, identity)| {
+        let restored = (account.studio.clone(), account.org.clone(), identity);
+        session.account = Some(account);
+        restored
+    }))
+}
+
+#[tauri::command]
+pub fn sign_out(accounts: State<'_, Accounts>) -> Result<()> {
+    let mut session = accounts.0.lock().unwrap();
+    if session.signing_in {
+        return Err("Sign-in is in progress");
+    }
+    if session.account.is_some() {
+        forget_session()?;
+    }
     session.cancel_transcription();
     session.account = None;
     #[cfg(feature = "direct-transcription")]
     {
         session.gateway_token = None;
     }
+    Ok(())
 }
 
 #[cfg(feature = "direct-transcription")]
@@ -544,27 +662,32 @@ fn transcription_input(
     })
 }
 
+async fn renew_token(endpoint: &Url, client_id: &str, refresh: &str) -> Result<Token> {
+    let response = http()?
+        .post(endpoint.clone())
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", refresh),
+        ])
+        .send()
+        .await
+        .map_err(|_| "Sign-in server unavailable")?;
+    let renewed: Token = response
+        .error_for_status()
+        .map_err(|_| "Cannot renew this session. Sign in again.")?
+        .json()
+        .await
+        .map_err(|_| "Invalid token response")?;
+    if !renewed.token_type.eq_ignore_ascii_case("bearer") || renewed.access_token.is_empty() {
+        return Err("Invalid access token");
+    }
+    Ok(renewed)
+}
+
 async fn access_token(accounts: &Accounts, account: &Account) -> Result<String> {
     Ok(if let Some(refresh) = &account.refresh_token {
-        let response = http()?
-            .post(account.token_url.clone())
-            .form(&[
-                ("grant_type", "refresh_token"),
-                ("client_id", account.org.client_id.as_str()),
-                ("refresh_token", refresh.as_str()),
-            ])
-            .send()
-            .await
-            .map_err(|_| "Sign-in server unavailable")?;
-        let renewed: Token = response
-            .error_for_status()
-            .map_err(|_| "Cannot renew sign-in. Sign out and sign in again.")?
-            .json()
-            .await
-            .map_err(|_| "Invalid token response")?;
-        if !renewed.token_type.eq_ignore_ascii_case("bearer") || renewed.access_token.is_empty() {
-            return Err("Invalid access token");
-        }
+        let renewed = renew_token(&account.token_url, &account.org.client_id, refresh).await?;
         let mut session = accounts.0.lock().unwrap();
         let current = session
             .account
@@ -574,6 +697,11 @@ async fn access_token(accounts: &Accounts, account: &Account) -> Result<String> 
         current.token = renewed.access_token.clone();
         if renewed.refresh_token.is_some() {
             current.refresh_token = renewed.refresh_token;
+            remember_session(
+                &current.studio,
+                &current.org,
+                current.refresh_token.as_deref(),
+            )?;
         }
         renewed.access_token
     } else {
@@ -586,15 +714,11 @@ pub async fn transcribe(
     webview: tauri::Webview,
     filename: Option<String>,
     language: Option<String>,
-    confirmed: bool,
     rows: Channel<Vec<Phrase>>,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
     accounts: State<'_, Accounts>,
 ) -> Result<()> {
     use tauri::Manager;
-    if !confirmed {
-        return Err("Participant consent is required");
-    }
     let mut job = accounts.begin_transcription()?;
     let account = accounts
         .0

@@ -1,5 +1,6 @@
 mod clip;
 mod diagnostics;
+use diagnostics::Level;
 mod direct;
 #[path = "../shared/inference.rs"]
 mod inference;
@@ -34,7 +35,7 @@ fn backends() -> Backends {
 fn inventory() -> Result<TargetCatalog, String> {
     let query = DiscoveryQuery::all_for_os(PlatformOs::current()).with_backends(backends());
     let catalog = audio::discover_query(&query).map_err(|e| {
-        diagnostics::event(format_args!("source_discovery_failed"));
+        diagnostics::event(Level::Error, format_args!("source_discovery_failed"));
         format!("Cannot list audio sources: {e}")
     })?;
     diagnostics::routes(
@@ -44,9 +45,10 @@ fn inventory() -> Result<TargetCatalog, String> {
     Ok(catalog)
 }
 
+#[cfg(debug_assertions)]
 #[tauri::command]
 async fn restart(app: tauri::AppHandle, state: State<'_>) -> Result<(), String> {
-    diagnostics::event(format_args!("app_restart_requested"));
+    diagnostics::event(Level::Info, format_args!("app_restart_requested"));
     state.lock().unwrap().clear();
     app.request_restart();
     Ok(())
@@ -181,7 +183,7 @@ fn measure(
             status: status.into(),
         }
     };
-    diagnostics::event(format_args!(
+    diagnostics::event(Level::Debug, format_args!(
         "track={track} opening kind={:?} mode={:?}",
         target.kind(),
         target.default_device_mode()
@@ -189,7 +191,7 @@ fn measure(
     let request = CaptureRequest::new(vec![target]).with_backends(backends());
     let mut opened = CaptureManager::open(request.clone());
     if matches!(opened, Err(audio::CapabilityError::ServerUnavailable)) {
-        diagnostics::event(format_args!(
+        diagnostics::event(Level::Warn, format_args!(
             "track={track} retry reason=server_unavailable"
         ));
         update(0., "Audio service not ready — retrying this source once…");
@@ -204,7 +206,7 @@ fn measure(
     let mut capture = match opened {
         Ok(c) => c,
         Err(audio::CapabilityError::ServerUnavailable) => {
-            diagnostics::event(format_args!(
+            diagnostics::event(Level::Error, format_args!(
                 "track={track} open_failed reason=server_unavailable"
             ));
             update(
@@ -220,7 +222,7 @@ fn measure(
                 audio::CapabilityError::NoSuchProcess => "no_such_process",
                 _ => "other_open_error",
             };
-            diagnostics::event(format_args!("track={track} open_failed reason={reason}"));
+            diagnostics::event(Level::Error, format_args!("track={track} open_failed reason={reason}"));
             update(
                 0.,
                 &format!("Unavailable: {e}. Check audio capture permissions, then retry."),
@@ -228,12 +230,12 @@ fn measure(
             return;
         }
     };
-    diagnostics::event(format_args!(
+    diagnostics::event(Level::Debug, format_args!(
         "track={track} opened backend={:?}",
         capture.selected_backend()
     ));
     if let Some(format) = capture.output_format() {
-        diagnostics::event(format_args!(
+        diagnostics::event(Level::Debug, format_args!(
             "track={track} rate={} channels={}",
             format.rate(),
             format.channels()
@@ -245,7 +247,7 @@ fn measure(
         track_index == 1 && request.targets()[0].kind() == audio::TargetKind::DefaultOutput;
     while !cancel.load(Ordering::Acquire) {
         let Ok(block) = capture.read(960, Duration::from_millis(100)) else {
-            diagnostics::event(format_args!("track={track} read_error"));
+            diagnostics::event(Level::Error, format_args!("track={track} read_error"));
             update(0., "Interrupted — stop and select the source again.");
             break;
         };
@@ -253,7 +255,7 @@ fn measure(
             block.reason,
             PartialReason::Eof | PartialReason::Failure(_) | PartialReason::Cancelled
         ) {
-            diagnostics::event(format_args!(
+            diagnostics::event(Level::Warn, format_args!(
                 "track={track} stream_ended reason={:?}",
                 block.reason
             ));
@@ -271,7 +273,7 @@ fn measure(
             && !cancel.load(Ordering::Acquire)
         {
             recover_follow = false;
-            diagnostics::event(format_args!(
+            diagnostics::event(Level::Warn, format_args!(
                 "track=playback reopening_follow_after_no_frames"
             ));
             capture.stop(audio::Stop::Abort);
@@ -297,7 +299,7 @@ fn measure(
         timeouts += usize::from(block.reason == PartialReason::Timeout);
         signal |= level > 0.;
         if since.elapsed() >= Duration::from_secs(2) {
-            diagnostics::event(format_args!(
+            diagnostics::event(Level::Debug, format_args!(
                 "track={track} frames={frames} timeouts={timeouts} nonzero_signal={signal}"
             ));
             (frames, timeouts, signal) = (0, 0, false);
@@ -313,7 +315,7 @@ fn measure(
         );
     }
     capture.stop(audio::Stop::Abort);
-    diagnostics::event(format_args!("track={track} stopped"));
+    diagnostics::event(Level::Debug, format_args!("track={track} stopped"));
 }
 
 type State<'a> = tauri::State<'a, Mutex<Preview>>;
@@ -408,10 +410,10 @@ fn imported_path(dir: &Path) -> Result<PathBuf, &'static str> {
 }
 
 #[tauri::command]
-async fn import_recording(app: tauri::AppHandle) -> Result<(), String> {
+async fn import_recording(app: tauri::AppHandle, title: Option<String>, filter: Option<String>) -> Result<(), String> {
     let Some(source) = rfd::AsyncFileDialog::new()
-        .set_title("Add recording")
-        .add_filter("WAV audio", &["wav"])
+        .set_title(title.as_deref().unwrap_or("Add recording"))
+        .add_filter(filter.as_deref().unwrap_or("WAV audio"), &["wav"])
         .pick_file()
         .await
     else {
@@ -516,6 +518,9 @@ async fn download_recording(
     app: tauri::AppHandle,
     name: String,
     transcript: Option<String>,
+    transcript_format: Option<String>,
+    title: Option<String>,
+    filter: Option<String>,
     combined: Option<bool>,
 ) -> Result<(), String> {
     let source_path = saved_path(&app, &name)?;
@@ -535,15 +540,21 @@ async fn download_recording(
         )
     };
     let (label, extension) = if transcript.is_some() {
-        filename.set_extension("txt");
-        ("Transcript", "txt")
+        let kind = match transcript_format.as_deref().unwrap_or("txt") {
+            "docx" => ("Word document", "docx"),
+            "md" => ("Markdown", "md"),
+            "txt" => ("Plain text", "txt"),
+            _ => return Err("Unsupported transcript format.".into()),
+        };
+        filename.set_extension(kind.1);
+        kind
     } else {
         ("WAV audio", "wav")
     };
     let Some(target) = rfd::AsyncFileDialog::new()
-        .set_title("Save a copy")
+        .set_title(title.as_deref().unwrap_or("Save a copy"))
         .set_file_name(filename.to_str().ok_or("Invalid filename.")?)
-        .add_filter(label, &[extension])
+        .add_filter(filter.as_deref().unwrap_or(label), &[extension])
         .save_file()
         .await
     else {
@@ -565,8 +576,17 @@ async fn download_recording(
         let mut copy = tempfile::NamedTempFile::new_in(parent)
             .map_err(|_| "Cannot create destination file.")?;
         if let Some(text) = transcript {
-            std::io::Write::write_all(&mut copy, text.as_bytes())
-                .map_err(|_| "Could not write transcript.")?;
+            if extension == "docx" {
+                use docx_rs::{Docx, Paragraph, Run};
+                let mut document = Docx::new();
+                for line in text.lines() {
+                    document = document.add_paragraph(Paragraph::new().add_run(Run::new().add_text(line)));
+                }
+                document.build().pack(copy.as_file_mut()).map_err(|_| "Could not write Word document.")?;
+            } else {
+                std::io::Write::write_all(&mut copy, text.as_bytes())
+                    .map_err(|_| "Could not write transcript.")?;
+            }
         } else if let Some(playback) = playback {
             clip::write_mix(copy.as_file_mut(), &source_path, &playback)?;
         } else {
@@ -596,7 +616,7 @@ async fn start(
     playback_quality: Option<clip::PlaybackQuality>,
     state: State<'_>,
 ) -> Result<(), String> {
-    diagnostics::event(format_args!("preview_start_requested"));
+    diagnostics::event(Level::Info, format_args!("preview_start_requested"));
     let c = inventory()?;
     let input = if mic == "follow" {
         CaptureTarget::microphone(DefaultDeviceMode::Follow)
@@ -653,7 +673,7 @@ async fn start(
         let recording = preview.recording.clone();
         preview.workers[index] = Some(thread::spawn(move || {
             if let Some(wait) = wait {
-                diagnostics::event(format_args!("track=playback waiting_for_mic_route"));
+                diagnostics::event(Level::Debug, format_args!("track=playback waiting_for_mic_route"));
                 // A failed or silent microphone must not block playback indefinitely.
                 for _ in 0..30 {
                     if cancel.load(Ordering::Acquire) {
@@ -698,7 +718,8 @@ type RecordingStatus = (
     [u64; 2],           // captured samples per track at the transcription rate
     u64,                // elapsed seconds
     u64,                // combined bitrate
-    Option<(u32, u16)>, // playback rate and channel count
+    [Option<(u32, u16)>; 2], // recorded rate and channel count per track
+    Option<u64>,        // total bytes in both WAV files
 );
 
 #[tauri::command]
@@ -732,7 +753,8 @@ fn recording_status(state: State<'_>) -> RecordingStatus {
             clip.tracks.each_ref().map(|t| t.samples()),
             clip.duration().as_secs(),
             clip.tracks.iter().map(|track| track.bitrate()).sum(),
-            clip.tracks[1].format(),
+            clip.tracks.each_ref().map(|track| track.format()),
+            clip.tracks.iter().map(|track| track.file_size()).sum(),
         );
     }
     RecordingStatus::default()
@@ -768,7 +790,7 @@ fn levels(state: State<'_>) -> Vec<Meter> {
 
 #[tauri::command]
 async fn stop(state: State<'_>) -> Result<(), String> {
-    diagnostics::event(format_args!("preview_stop_requested"));
+    diagnostics::event(Level::Info, format_args!("preview_stop_requested"));
     state.lock().unwrap().stop();
     Ok(())
 }
@@ -779,6 +801,14 @@ fn show_recorder(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+type TrayActions = (tauri::menu::MenuItem<tauri::Wry>, tauri::menu::MenuItem<tauri::Wry>);
+
+#[tauri::command]
+fn tray_labels(actions: tauri::State<'_, TrayActions>, show: String, quit: String) -> Result<(), String> {
+    let (show_item, quit_item) = actions.inner();
+    show_item.set_text(show).and_then(|_| quit_item.set_text(quit)).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -833,9 +863,10 @@ fn main() {
                     _ => {}
                 })
                 .build(app)?;
-            diagnostics::enable(&app.path().app_log_dir()?)?;
-            diagnostics::event(format_args!(
-                "app_started logging=debug version={}",
+            app.manage((show, quit));
+            diagnostics::enable(&app.path().app_log_dir()?, &app.path().app_config_dir()?)?;
+            diagnostics::event(Level::Info, format_args!(
+                "app_started version={}",
                 env!("CARGO_PKG_VERSION")
             ));
             Ok(())
@@ -850,10 +881,15 @@ fn main() {
         .manage(Mutex::new(Preview::default()))
         .manage(transcription::Accounts::default())
         .invoke_handler(tauri::generate_handler![
+            tray_labels,
             sources,
             start,
             levels,
             stop,
+            diagnostics::logging_settings,
+            diagnostics::set_log_level,
+            diagnostics::open_log_folder,
+            #[cfg(debug_assertions)]
             restart,
             play,
             recording_status,
@@ -881,6 +917,7 @@ fn main() {
             #[cfg(feature = "direct-transcription")]
             transcription::transcribe_direct,
             transcription::sign_in,
+            transcription::restore_sign_in,
             transcription::sign_out,
             transcription::transcribe,
             transcription::cancel_transcription
