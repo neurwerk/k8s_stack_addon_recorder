@@ -853,8 +853,12 @@ fn main() {
                 true,
                 None::<&str>,
             )?;
-            tauri::tray::TrayIconBuilder::with_id("recorder")
-                .icon(tauri::include_image!("icons/icon.png"))
+            let tray = tauri::tray::TrayIconBuilder::with_id("recorder");
+            #[cfg(target_os = "macos")]
+            let tray = tray.icon_templated(tauri::include_image!("icons/tray.png"));
+            #[cfg(not(target_os = "macos"))]
+            let tray = tray.icon(tauri::include_image!("icons/tray-windows.png"));
+            tray
                 .tooltip("neurwerk.record")
                 .menu(&Menu::with_items(app, &[&show, &quit])?)
                 .on_menu_event(|app, event| match event.id().as_ref() {

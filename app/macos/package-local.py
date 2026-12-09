@@ -33,6 +33,7 @@ metadata = json.loads(run("cargo", "metadata", "--locked", "--features", "direct
                           "--filter-platform", target, capture_output=True).stdout)
 notices = contents / "Resources/Third Party Notices.txt"
 notices.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(root / "icons/Recorder.icns", contents / "Resources/Recorder.icns")
 with notices.open("w") as out:
     print((root / "LICENSES/pipecat-demo-BSD-2-Clause.txt").read_text(), file=out)
     for package in sorted(metadata["packages"], key=lambda p: p["name"]):
