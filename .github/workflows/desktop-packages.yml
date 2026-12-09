@@ -94,7 +94,7 @@ jobs:
       - name: Package existing executable in MSI
         if: runner.os == 'Windows'
         run: |
-          "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" bundle --ci --bundles msi --config packaging/windows.json
+          "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" bundle --ci --no-binary-patching --bundles msi --config packaging/windows.json
           installers=(target/release/bundle/msi/*.msi)
           [[ ${#installers[@]} == 1 ]]
           mkdir -p dist
@@ -116,10 +116,17 @@ jobs:
         run: |
           $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
           $tool = Get-ChildItem "$sdk\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
-          foreach ($file in @("target\release\neurwerk-record.exe", "dist\neurwerk-record-$env:VERSION-windows-x64.msi")) {
-            & $tool.FullName verify /pa /all /tw $file
-            if ($LASTEXITCODE -ne 0) { throw "Signature verification failed" }
-          }
+          $msi = (Resolve-Path "dist\neurwerk-record-$env:VERSION-windows-x64.msi").Path
+          & $tool.FullName verify /pa /all /tw $msi
+          if ($LASTEXITCODE -ne 0) { throw "Installer signature verification failed" }
+          $payload = Join-Path $env:RUNNER_TEMP "msi-payload"
+          $extract = Start-Process msiexec.exe -ArgumentList "/a `"$msi`" /qn TARGETDIR=`"$payload`"" -Wait -PassThru
+          if ($extract.ExitCode -ne 0) { throw "MSI extraction failed: $($extract.ExitCode)" }
+          $expected = (Get-FileHash "target\release\neurwerk-record.exe").Hash
+          $matchesInMsi = @(Get-ChildItem $payload -Recurse -File -Filter *.exe | Where-Object { (Get-FileHash $_.FullName).Hash -eq $expected })
+          if ($matchesInMsi.Count -ne 1) { throw "MSI must contain the exact signed recorder executable" }
+          & $tool.FullName verify /pa /all /tw $matchesInMsi[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw "Packaged executable signature verification failed" }
       - name: Checksum final package
         run: |
           cd dist
