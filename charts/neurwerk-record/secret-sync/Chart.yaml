@@ -1,0 +1,5 @@
+apiVersion: v2
+name: neurwerk-record-secret-sync
+description: Credential delivery for protected recorder downloads
+type: application
+version: 0.1.0

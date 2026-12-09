@@ -1,0 +1,20 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata: {name: keycloak-neurwerk-record-desktop, namespace: auth-keycloak}
+spec:
+  interval: 5m
+  dependsOn: [{name: keycloak-realm-roles}, {name: neurwerk-record-identity-settings}]
+  chart:
+    spec:
+      chart: ./charts/keycloak/addon-oidc
+      sourceRef: {kind: GitRepository, name: k8s-stack, namespace: flux-system}
+  valuesFrom:
+    - {kind: ConfigMap, name: auth-keycloak-app-defaults}
+    - {kind: ConfigMap, name: client-values}
+    - {kind: ConfigMap, name: neurwerk-record-desktop-oidc-settings}
+    - {kind: ConfigMap, name: neurwerk-record-desktop-oidc-approval-values}
+  values:
+    enabled: true
+    k8sTools:
+      image: ghcr.io/neurwerk/k8s-stack-tooling:0.22.3@sha256:0b8e371fa602f2247db82835b5621a05c48f5fb87966c789f70b79aae1ee9247
+    authentication: {clientId: neurwerk-record-desktop, clientType: public, mode: login+gateway}

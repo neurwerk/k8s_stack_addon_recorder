@@ -2,16 +2,16 @@ apiVersion: addons.neurwerk.com/v1alpha2
 kind: AddonRelease
 metadata: {name: neurwerk-record}
 spec:
-  version: 0.1.0
-  status: staged
+  version: 0.1.1
+  status: ready
   sourceName: neurwerk-record-addon
   configurationKey: neurwerkRecord
   prerequisites:
     base: 0.3.47
-    tooling: 0.22.2
+    tooling: 0.22.3
     stackSetup: 0.8.19
     baseCharts: [charts/keycloak/addon-oidc]
-    baseChartVersions: {charts/keycloak/addon-oidc: 0.2.5}
+    baseChartVersions: {charts/keycloak/addon-oidc: 0.2.6}
   packages:
     - {name: namespaces, path: releases/namespaces/neurwerk-record}
     - {name: secret-sync, path: releases/neurwerk-record/secret-sync, dependsOn: [namespaces]}
@@ -19,10 +19,12 @@ spec:
       path: releases/neurwerk-record/settings
       dependsOn: [namespaces]
       helmOutputs:
+        - {kind: ConfigMap, namespace: auth-keycloak, name: neurwerk-record-desktop-oidc-settings, helmRelease: neurwerk-record-identity-settings}
         - {kind: ConfigMap, namespace: auth-keycloak, name: neurwerk-record-oidc-settings, helmRelease: neurwerk-record-identity-settings}
     - {name: identity, path: releases/neurwerk-record/identity, dependsOn: [settings, secret-sync]}
     - {name: app, path: releases/neurwerk-record/app, dependsOn: [identity]}
   retention: {credentials: retain, databases: retain, volumes: retain}
+  features: {downloads: false}
   inputs:
     - {kind: ConfigMap, namespace: neurwerk-record, name: client-values, owner: client}
     - {kind: ConfigMap, namespace: neurwerk-record, name: neurwerk-record-product-values, owner: client}
@@ -31,10 +33,17 @@ spec:
     - {kind: ConfigMap, namespace: auth-keycloak, name: client-values, owner: client}
     - {kind: ConfigMap, namespace: auth-keycloak, name: neurwerk-record-product-values, owner: client}
     - {kind: ConfigMap, namespace: auth-keycloak, name: neurwerk-record-oidc-approval-values, owner: client}
+    - {kind: ConfigMap, namespace: auth-keycloak, name: neurwerk-record-desktop-oidc-approval-values, owner: client}
     - {kind: SecretStore, namespace: auth-keycloak, name: auth-keycloak-openbao-secret-store, owner: base}
     - {kind: ServiceAccount, namespace: auth-keycloak, name: auth-keycloak-external-secrets, owner: base}
   identities:
+    - id: desktop
+      mode: browser
+      clientId: neurwerk-record-desktop
+      clientType: public
+      browserSettings: {namespace: auth-keycloak, settings: neurwerk-record-desktop-oidc-settings, approval: neurwerk-record-desktop-oidc-approval-values}
     - id: downloads
+      when: downloads
       mode: browser
       clientId: neurwerk-record-downloads
       secret: {record: oidc, field: clientSecret}
@@ -42,30 +51,33 @@ spec:
   setup:
     records:
       - id: oidc
+        when: downloads
         path: addons/neurwerk-record/oidc
         fields:
           clientSecret:
             generate: {encoding: base64url, bytes: 32}
             validation: {format: base64url, minLength: 43, maxLength: 43}
       - id: downloads
+        when: downloads
         path: addons/neurwerk-record/downloads
         fields:
           cookieSecret:
             generate: {encoding: base64url, bytes: 32}
             validation: {format: base64url, minLength: 43, maxLength: 43}
     readers:
-      - {role: addon-neurwerk-record-runtime, namespace: neurwerk-record, serviceAccount: neurwerk-record-external-secrets, audience: openbao, records: [oidc, downloads]}
-      - {role: auth-keycloak, namespace: auth-keycloak, serviceAccount: auth-keycloak-external-secrets, audience: openbao, records: [oidc]}
+      - {when: downloads, role: addon-neurwerk-record-runtime, namespace: neurwerk-record, serviceAccount: neurwerk-record-external-secrets, audience: openbao, records: [oidc, downloads]}
+      - {when: downloads, role: auth-keycloak, namespace: auth-keycloak, serviceAccount: auth-keycloak-external-secrets, audience: openbao, records: [oidc]}
     deliveries:
-      - {name: neurwerk-record-oidc, namespace: auth-keycloak, secretStore: auth-keycloak-openbao-secret-store, targetSecret: neurwerk-record-oidc, records: [oidc]}
-      - {name: neurwerk-record-runtime, namespace: neurwerk-record, secretStore: neurwerk-record-openbao-secret-store, targetSecret: neurwerk-record-runtime, records: [oidc, downloads]}
+      - {when: downloads, name: neurwerk-record-oidc, namespace: auth-keycloak, secretStore: auth-keycloak-openbao-secret-store, targetSecret: neurwerk-record-oidc, records: [oidc]}
+      - {when: downloads, name: neurwerk-record-runtime, namespace: neurwerk-record, secretStore: neurwerk-record-openbao-secret-store, targetSecret: neurwerk-record-runtime, records: [oidc, downloads]}
   artifacts:
     - {id: tooling, role: product, image: "ghcr.io/neurwerk/k8s-stack-addon-neurwerk-record-tooling:0.1.0@sha256:c5c49facdfa4f957854cbc24d42371fe4ba5ba7c2897aeac1116256090313bc9"}
     - {id: discovery, role: native, image: "docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"}
     - {id: downloads, role: native, image: "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"}
-    - {id: provisioner, role: shared, image: "ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79"}
+    - {id: provisioner, role: shared, image: "ghcr.io/neurwerk/k8s-stack-tooling:0.22.3@sha256:0b8e371fa602f2247db82835b5621a05c48f5fb87966c789f70b79aae1ee9247"}
   consumers:
     - {kind: Command, artifact: tooling, argv: [neurwerk-record-validate, .]}
-    - {kind: HelmRelease, package: identity, name: keycloak-neurwerk-record, namespace: auth-keycloak, container: configure, artifact: provisioner}
+    - {kind: HelmRelease, package: identity, name: keycloak-neurwerk-record, namespace: auth-keycloak, container: configure, artifact: provisioner, optional: true}
+    - {kind: HelmRelease, package: identity, name: keycloak-neurwerk-record-desktop, namespace: auth-keycloak, container: configure, artifact: provisioner}
     - {kind: HelmRelease, package: app, name: neurwerk-record, namespace: neurwerk-record, container: discovery, artifact: discovery}
     - {kind: HelmRelease, package: app, name: neurwerk-record, namespace: neurwerk-record, container: downloads, artifact: downloads, optional: true}

@@ -1,3 +1,4 @@
+{{- if .Values.neurwerkRecord.downloads.enabled }}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -49,3 +50,4 @@ spec:
           serviceAccountRef:
             name: neurwerk-record-external-secrets
             audiences: [openbao]
+{{- end }}
