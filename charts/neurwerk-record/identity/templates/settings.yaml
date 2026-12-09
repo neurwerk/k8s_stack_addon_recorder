@@ -4,6 +4,8 @@ kind: ConfigMap
 metadata: {name: neurwerk-record-oidc-settings, namespace: {{ .Release.Namespace }}}
 data:
   values.yaml: |
+    enabled: {{ .Values.neurwerkRecord.downloads.enabled }}
+    {{- if .Values.neurwerkRecord.downloads.enabled }}
     authentication:
       clientId: neurwerk-record-downloads
       clientType: confidential
@@ -12,3 +14,24 @@ data:
       realmRoles: [{{ required "set the approved recorder download role" .Values.neurwerkRecord.downloads.role | quote }}]
       roleClaim: addon_roles
       mode: login-only
+    {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: neurwerk-record-desktop-oidc-settings, namespace: {{ .Release.Namespace }}}
+data:
+  values.yaml: |
+    authentication:
+      clientId: neurwerk-record-desktop
+      clientType: public
+      redirectUris: ["http://127.0.0.1/callback"]
+      webOrigins: [{{ $origin | quote }}]
+      realmRoles: [studio-user]
+      roleClaim: addon_roles
+      mode: login+gateway
+      userTokenForwarding: true
+      audiences: [agentgateway]
+      gatewayPermissions:
+        - llm:invoke
+        - model:self-hosted/stt-general:invoke
+        - model:self-hosted/diarization-general:invoke

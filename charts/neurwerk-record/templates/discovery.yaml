@@ -1,4 +1,5 @@
 {{- $r := .Values.neurwerkRecord -}}
+{{- if ne $r.desktopClientId "neurwerk-record-desktop" }}{{ fail "desktopClientId must match the registered neurwerk-record-desktop client" }}{{ end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: neurwerk-record-discovery, namespace: {{ .Release.Namespace }}}

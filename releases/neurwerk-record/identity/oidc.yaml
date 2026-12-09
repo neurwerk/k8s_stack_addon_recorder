@@ -14,8 +14,7 @@ spec:
     - {kind: ConfigMap, name: neurwerk-record-oidc-settings}
     - {kind: ConfigMap, name: neurwerk-record-oidc-approval-values}
   values:
-    enabled: true
     k8sTools:
-      image: ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79
+      image: ghcr.io/neurwerk/k8s-stack-tooling:0.22.3@sha256:0b8e371fa602f2247db82835b5621a05c48f5fb87966c789f70b79aae1ee9247
     clientSecret: {name: neurwerk-record-oidc, key: clientSecret}
     authentication: {clientId: neurwerk-record-downloads, clientType: confidential, mode: login-only}

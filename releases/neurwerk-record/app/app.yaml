@@ -4,6 +4,7 @@ metadata: {name: neurwerk-record, namespace: neurwerk-record}
 spec:
   interval: 5m
   dependsOn:
+    - {name: keycloak-neurwerk-record-desktop, namespace: auth-keycloak}
     - {name: keycloak-neurwerk-record, namespace: auth-keycloak}
     - {name: agentgateway, namespace: infra-agentgateway}
   chart:

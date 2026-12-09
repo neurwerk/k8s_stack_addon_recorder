@@ -7,7 +7,7 @@ neurwerkRecord:
   organizationName: ""
   issuer: ""
   # Public PKCE client with a loopback callback and gateway audience.
-  desktopClientId: ""
+  desktopClientId: neurwerk-record-desktop
   retentionNotice: ""
   gatewayOrigin: ""
   # Approved HTTPS endpoint IPs, not entire cluster networks.

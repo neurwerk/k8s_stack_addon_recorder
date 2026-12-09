@@ -8,7 +8,7 @@ permissions:
   contents: read
 env:
   # Reviewed Base 0.3.47 source.
-  BASE_REF: 2049e85b5e769f2acc411e918fda3cc29a42e417
+  BASE_REF: 9f63203cfefdfeec313044fd7e3648ef4889adb4
 jobs:
   validate:
     name: Required CI
