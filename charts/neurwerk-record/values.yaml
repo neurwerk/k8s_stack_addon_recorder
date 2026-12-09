@@ -6,16 +6,13 @@ neurwerkRecord:
   organizationId: ""
   organizationName: ""
   issuer: ""
-  # Approved public PKCE client with a loopback callback, groups claim, and
-  # neurwerk-record-api + agentgateway audiences. Never use a shared runtime key.
+  # Public PKCE client with a loopback callback and gateway audience.
   desktopClientId: ""
-  allowedGroup: ""
   retentionNotice: ""
   gatewayOrigin: ""
   # Approved HTTPS endpoint IPs, not entire cluster networks.
   issuerAddresses: []
-  gatewayAddresses: []
-  backendImage: ghcr.io/neurwerk/k8s-stack-addon-recorder-backend:0.1.0@sha256:7565da1706b24ce1b90d4259b09652185653b7ae0586bb48d43bd5dcf7280054
+  discoveryImage: docker.io/library/busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
   downloads:
     enabled: false
     version: ""

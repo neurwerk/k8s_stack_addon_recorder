@@ -5,9 +5,7 @@ neurwerkRecord:
   organizationName: Example
   issuer: https://identity.example.org/realms/example
   desktopClientId: neurwerk-record-desktop
-  allowedGroup: /recorder
   retentionNotice: Example retention notice
   gatewayOrigin: https://gateway.example.org
   issuerAddresses: [192.0.2.1/32]
-  gatewayAddresses: [192.0.2.2/32]
   downloads: {enabled: true, version: 0.1.0, claimName: signed-installers, role: recorder-user}

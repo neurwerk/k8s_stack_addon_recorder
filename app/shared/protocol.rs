@@ -3,13 +3,6 @@ use serde::{Deserialize, Serialize};
 pub const RATE: usize = 16_000;
 pub const SEGMENT: usize = RATE * 20;
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Start {
-    pub version: u8,
-    pub language: Option<String>,
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Phrase {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -66,12 +66,12 @@ function controls() {
   const locked = mode !== "idle" || uploading;
   el("addRecording").disabled = busy || locked;
   playbackQuality.disabled = busy || locked;
-  const canUpload = directTranscription ? directSettings && !directSettingsDirty && (!developmentGateway || identity) : identity;
+  const canUpload = directTranscription ? directSettings && !directSettingsDirty && (!developmentGateway || identity) : identity && el("uploadConsent").checked;
   const drainingLive = live && !running;
   el("live").hidden = mode !== "recording" && !drainingLive;
-  el("live").disabled = !directTranscription || busy || (!drainingLive && (finishingLive || !canUpload));
+  el("live").disabled = busy || (!drainingLive && (finishingLive || !canUpload));
   el("live").setAttribute("aria-pressed", String(live && !finishingLive));
-  labelButton(el("live"), directTranscription ? liveButtonTitle(drainingLive) : "Live captions are unavailable in this build");
+  labelButton(el("live"), liveButtonTitle(drainingLive));
   el("transcriptCard").hidden = !live;
   el("directSettings").disabled = busy || running || locked;
   el("organization").disabled = !!identity || signingIn || uploading;
@@ -522,9 +522,9 @@ function showDestination() {
   }
   const org = organization;
   el("accountStatus").textContent = identity ? `Signed in: ${identity.user}` : org
-    ? `${org.name} • Sign in at ${new URL(org.issuer).host} • Send recordings to ${org.origin}` : "Not signed in.";
+    ? `${org.name} • Sign in at ${new URL(org.issuer).host} • Send recordings to ${org.gateway}` : "Not signed in.";
   el("destination").textContent = org
-    ? `${org.name} — ${org.origin}${identity ? "" : " • Sign in under Settings to transcribe."}`
+    ? `${org.name} — ${org.gateway}${identity ? "" : " • Sign in under Settings to transcribe."}`
     : "Connect to Studio in Settings to transcribe. Recording is local only.";
   el("policy").textContent = identity?.retention || "";
   controls();
@@ -588,7 +588,7 @@ el("live").onclick = () => action(async () => {
 el("language").onchange = () => invoke("set_live_language", {language: el("language").value || null})
   .catch(error => { setState(el("transcriptStatus"), "error", String(error)); });
 async function startLiveTranscript() {
-  if (!directTranscription || !directSettings || directSettingsDirty || uploading) return;
+  if (uploading || (directTranscription ? !directSettings || directSettingsDirty : !identity || !el("uploadConsent").checked)) return;
   transcriptGeneration++;
   live = true;
   showLag();
@@ -622,7 +622,10 @@ async function startLiveTranscript() {
       showSpeakerStates(false);
       showLag();
     };
-    await invoke("transcribe_direct", {language: el("language").value || null, rows, settings: directSettings, progress});
+    const args = {language: el("language").value || null, rows, progress};
+    if (directTranscription) args.settings = directSettings;
+    else args.confirmed = el("uploadConsent").checked;
+    await invoke(directTranscription ? "transcribe_direct" : "transcribe", args);
     if (current === transcriptGeneration) {
       updatePassages([], [[0, []], [1, []]]);
       setState(el("transcriptStatus"), "complete", el("phrases").childElementCount ? "Transcription complete." : "No speech recognized.");

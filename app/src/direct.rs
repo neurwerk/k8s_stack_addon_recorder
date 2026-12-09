@@ -1,17 +1,24 @@
 use crate::{
     inference::{self, Endpoints, LiveSpeaker, TRACK_NAMES, TrackSpeakers, Word},
     protocol::{Phrase, RATE, SEGMENT},
-    transcription::{ActiveTranscription, Tracks, direct_transcription_enabled, read_segment},
+    transcription::{ActiveTranscription, Tracks, read_segment},
 };
+#[cfg(feature = "direct-transcription")]
 use keyring::{Entry, Error::NoEntry};
 use serde::{Deserialize, Serialize};
-use std::{fs, io::Write, path::PathBuf, time::Duration};
-use tauri::{AppHandle, Manager, ipc::Channel};
+use std::time::Duration;
+#[cfg(feature = "direct-transcription")]
+use std::{fs, io::Write, path::PathBuf};
+use tauri::ipc::Channel;
+#[cfg(feature = "direct-transcription")]
+use tauri::{AppHandle, Manager};
 use tokio::time::timeout;
+#[cfg(feature = "direct-transcription")]
 use url::{Host, Url};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+#[cfg(feature = "direct-transcription")]
 #[cfg(target_os = "macos")]
 async fn network_status(endpoint: &str) -> Result<i32> {
     use std::ffi::{CString, c_char, c_int};
@@ -38,6 +45,7 @@ async fn network_status(endpoint: &str) -> Result<i32> {
     .map_err(|_| "Network check interrupted.")
 }
 
+#[cfg(feature = "direct-transcription")]
 #[cfg(target_os = "macos")]
 pub async fn check_network_access(endpoint: &str) -> Result<()> {
     match network_status(endpoint).await? {
@@ -51,6 +59,7 @@ pub async fn check_network_access(endpoint: &str) -> Result<()> {
     }
 }
 
+#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 pub async fn check_permissions(app: AppHandle) -> serde_json::Value {
     use crate::audio::{PermissionKind, PermissionState};
@@ -121,8 +130,9 @@ fn default_speaker_flush_ms() -> u32 {
     5000
 }
 
+#[cfg(feature = "direct-transcription")]
 fn settings_path(app: &AppHandle) -> Result<PathBuf> {
-    if !direct_transcription_enabled()? {
+    if !crate::transcription::direct_transcription_enabled()? {
         return Err("Direct service settings are disabled in managed builds.");
     }
     app.path()
@@ -131,6 +141,7 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf> {
         .map_err(|_| "Cannot locate app settings.")
 }
 
+#[cfg(feature = "direct-transcription")]
 fn endpoint(raw: &str, secure: &str, private: &str) -> Result<String> {
     let url = Url::parse(raw.trim()).map_err(|_| "Enter a full service URL.")?;
     let private_host = match url.host() {
@@ -156,6 +167,18 @@ fn endpoint(raw: &str, secure: &str, private: &str) -> Result<String> {
 }
 
 impl Settings {
+    pub fn gateway(whisper_url: String, diar_url: String) -> Self {
+        Self {
+            version: 1,
+            whisper_url,
+            diar_url,
+            live_chunk_ms: default_live_chunk_ms(),
+            whisper_context_ms: Some(12000),
+            speaker_flush_ms: default_speaker_flush_ms(),
+        }
+    }
+
+    #[cfg(feature = "direct-transcription")]
     fn validate(&mut self) -> Result<()> {
         if self.version != 1 {
             return Err("Unsupported service settings version.");
@@ -180,6 +203,7 @@ impl Settings {
     }
 }
 
+#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 pub fn direct_settings(app: AppHandle) -> Result<Option<Settings>> {
     let path = settings_path(&app)?;
@@ -194,6 +218,7 @@ pub fn direct_settings(app: AppHandle) -> Result<Option<Settings>> {
     Ok(Some(settings))
 }
 
+#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 pub async fn check_speakers(app: AppHandle) -> Result<()> {
     let saved = direct_settings(app)?.ok_or("Save service settings first.")?;
@@ -216,13 +241,17 @@ pub async fn check_speakers(app: AppHandle) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "direct-transcription")]
 fn entry(service: &str, url: &str) -> Result<Entry> {
     Entry::new(service, url).map_err(|_| "OS credential store unavailable.")
 }
+#[cfg(feature = "direct-transcription")]
 const WHISPER: &str = "com.neurwerk.record.whisper";
+#[cfg(feature = "direct-transcription")]
 const SPEAKERS: &str = "com.neurwerk.record.diarization";
 
 // None keeps the existing credential for this exact URL; an empty key removes it.
+#[cfg(feature = "direct-transcription")]
 fn update_key(service: &str, url: &str, key: Option<String>) -> Result<()> {
     let Some(key) = key else { return Ok(()) };
     let entry = entry(service, url)?;
@@ -239,6 +268,7 @@ fn update_key(service: &str, url: &str, key: Option<String>) -> Result<()> {
         .set_password(&key)
         .map_err(|_| "Cannot save key in the OS credential store.")
 }
+#[cfg(feature = "direct-transcription")]
 fn key(service: &str, url: &str) -> Result<String> {
     match entry(service, url)?.get_password() {
         Ok(k) => Ok(k),
@@ -247,6 +277,7 @@ fn key(service: &str, url: &str) -> Result<String> {
     }
 }
 
+#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 pub fn save_direct_settings(
     app: AppHandle,
@@ -610,20 +641,17 @@ impl LiveInput {
     }
 }
 
-pub async fn upload(
+#[cfg(feature = "direct-transcription")]
+pub async fn development_endpoints(
     app: AppHandle,
     confirmed: &Settings,
-    input: Input,
-    language: Option<String>,
-    rows: Channel<Vec<Phrase>>,
-    job: &mut ActiveTranscription<'_>,
     gateway_token: Option<String>,
-) -> Result<()> {
+) -> Result<Endpoints> {
     let saved = direct_settings(app)?.ok_or("Save service settings before transcribing.")?;
     if &saved != confirmed {
         return Err("Destination changed. Review it and confirm again.");
     }
-    let cfg = tokio::task::spawn_blocking(move || -> Result<_> {
+    tokio::task::spawn_blocking(move || -> Result<_> {
         let (whisper_key, diar_key) = match gateway_token {
             Some(token) => (token.clone(), token),
             None => (
@@ -639,7 +667,17 @@ pub async fn upload(
         })
     })
     .await
-    .map_err(|_| "Credential store interrupted.")??;
+    .map_err(|_| "Credential store interrupted.")?
+}
+
+pub async fn upload(
+    confirmed: &Settings,
+    cfg: Endpoints,
+    input: Input,
+    language: Option<String>,
+    rows: Channel<Vec<Phrase>>,
+    job: &mut ActiveTranscription<'_>,
+) -> Result<()> {
     let http = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

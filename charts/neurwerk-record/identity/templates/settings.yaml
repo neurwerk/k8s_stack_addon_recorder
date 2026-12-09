@@ -5,7 +5,7 @@ metadata: {name: neurwerk-record-oidc-settings, namespace: {{ .Release.Namespace
 data:
   values.yaml: |
     authentication:
-      clientId: neurwerk-record-api
+      clientId: neurwerk-record-downloads
       clientType: confidential
       redirectUris: [{{ printf "%s/downloads/neurwerk-record/auth/callback" $origin | quote }}]
       webOrigins: [{{ $origin | quote }}]

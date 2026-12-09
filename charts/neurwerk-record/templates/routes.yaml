@@ -7,9 +7,7 @@ spec:
   hostnames: [{{ include "neurwerk-record.host" . | quote }}]
   rules:
     - matches:
-        {{- range list "/.well-known/neurwerk-record" "/v1/profile" "/v1/batch" }}
-        - {method: GET, path: {type: Exact, value: {{ . | quote }}}}
-        {{- end }}
+        - {method: GET, path: {type: Exact, value: /.well-known/neurwerk-record}}
       backendRefs: [{name: neurwerk-record, namespace: {{ .Release.Namespace }}, port: 8080}]
     {{- if .Values.neurwerkRecord.downloads.enabled }}
     - matches:

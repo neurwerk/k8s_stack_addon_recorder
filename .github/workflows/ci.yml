@@ -44,7 +44,9 @@ jobs:
           repository: neurwerk/k8s_stack_base
           ref: ${{ env.BASE_REF }}
           path: .ci/base
+      - name: Install Linux desktop build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libpipewire-0.3-dev
       - name: Run full validation
         run: make check BASE_REPO="$GITHUB_WORKSPACE/.ci/base"
-      - name: Build candidate images without publishing
-        run: make tooling-build backend-build VERSION=0.1.0 REVISION="$GITHUB_SHA"
+      - name: Build candidate tooling image without publishing
+        run: make tooling-build VERSION=0.1.0 REVISION="$GITHUB_SHA"

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-direct-transcription = ["reqwest/multipart", "dep:keyring"]
+direct-transcription = ["dep:keyring"]
 
 [dependencies]
 capture-system-or-process-audio = "=1.4.0"
@@ -12,7 +12,7 @@ serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 tauri = { version = "2", features = ["custom-protocol", "tray-icon"] }
 serde_json = "1"
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "form"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "form", "multipart"] }
 tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-native-roots"] }
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros"] }
 futures-util = { version = "0.3", features = ["sink"] }
