@@ -48,6 +48,9 @@ impl Clip {
     pub fn format(&self) -> Option<(u32, u16)> {
         self.format
     }
+    pub fn file_size(&self) -> Option<u64> {
+        self.file.metadata().ok().map(|metadata| metadata.len())
+    }
     pub fn bitrate(&self) -> u64 {
         self.format.map_or(0, |(rate, channels)| {
             u64::from(rate) * u64::from(channels) * 16

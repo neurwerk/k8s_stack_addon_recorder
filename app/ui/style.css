@@ -15,6 +15,7 @@
   --primary: #5563ab;
   --accent-fill: #eaecf5;
   --accent-ink: #2a3c96;
+  --meter-fill: #2a3c96;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -31,13 +32,33 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; background: var(--surface); color: var(--ink); }
 main { max-width: 860px; margin: auto; padding: clamp(12px, 3vw, 24px); }
+.captureDevice select, .deviceReadout meter, .deviceReadout output { margin: 0; }
+.captureSources { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px; }
+.captureDevice { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; row-gap: 4px; }
+.captureDevice label { white-space: nowrap; }
+.deviceReadout { grid-column: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; }
+.deviceReadout meter { flex: 1 1 7rem; }
+.deviceReadout output { flex: 2 1 15rem; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .captureSources { grid-template-columns: minmax(0, 1fr); }
+  .deviceReadout { grid-column: 1; }
+}
+#setupPage { max-width: 560px; }
+#setupPage > p { color: var(--muted); }
+#recordOffline { margin-top: 12px; }
+#openSettings { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; margin-left: auto; }
+body:has(#recorderPage[hidden]) #openSettings { display: none; }
 h1, h2 { margin: 0 0 12px; font-weight: 550; line-height: 1.25; letter-spacing: -.025em; }
 h1 { margin-top: 20px; font-size: 32px; }
 h2 { font-size: 22px; }
+.cardLabel { margin: 0 0 4px 2px; font-size: .9rem; font-weight: 650; letter-spacing: normal; color: var(--accent-ink); }
 section, #directSettings, #managedSettings { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 section { margin-bottom: 12px; }
 footer { display: flex; gap: 8px; padding-top: 4px; }
-#appVersion { justify-content: center; padding: 0 12px 12px; color: var(--muted); font-size: 0.85rem; }
+.appHeader { display: flex; align-items: center; max-width: 860px; margin: auto; padding: 8px clamp(12px, 3vw, 24px) 0; }
+#appVersion { justify-content: center; padding: 0 12px 12px; color: var(--muted); font-size: .85rem; }
+#appVersion[hidden] { display: none; }
+.appHeader ~ main { padding-top: 6px; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 summary { cursor: pointer; font-weight: 650; }
 #directSettings input { width: 100%; }
@@ -58,26 +79,33 @@ summary { cursor: pointer; font-weight: 650; }
 .stateLine[data-state="stopped"]::before { content: "■"; }
 .stateLine[data-state="playing"]::before { content: "▶"; }
 .stateLine[data-state="error"]::before { content: "!"; color: #aa631b; }
-#destination:empty, #policy:empty, p:empty, output:empty { display: none; }
+p:empty, output:empty { display: none; }
 #settingsPage label { margin-top: 12px; }
 label, meter, output, select { display: block; }
 label { font-weight: 600; }
 select, meter { width: 100%; }
-select, #directSettings input, button {
+select, #directSettings input, #managedSettings input, button {
   font: inherit; color: var(--ink); background: var(--surface);
   border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
 }
 select, #directSettings input { margin-top: 4px; }
-meter { margin-top: 8px; accent-color: var(--primary); }
-meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, #5563ab, #7f8ac0); }
+.studioConnection { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
+#managedSettings input { width: 100%; min-width: 0; }
+.connectionStatus { margin: 6px 0 0; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
+.connectionStatus > [aria-hidden] { display: inline-block; width: 1.2em; text-align: center; }
+meter { appearance: none; -webkit-appearance: none; height: 8px; border: 0; border-radius: 4px; background: var(--line); accent-color: var(--meter-fill); }
+meter::-webkit-meter-bar { height: 100%; border: 0; border-radius: 4px; background: var(--line); }
+meter::-webkit-meter-optimum-value { border-radius: 4px; background: var(--meter-fill); }
 output, #clipStats, #archiveStatus, #transcriptStatus { font-size: .9rem; color: var(--muted); }
 button { font-weight: 500; cursor: pointer; }
 button:enabled:hover { border-color: var(--primary); background-color: var(--accent-fill); }
 button:disabled, select:disabled, input:disabled { opacity: .58; cursor: default; }
-.languageChoice { display: flex; gap: .6em; align-items: center; margin-bottom: .65em; }
+.languageChoice { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+.cardStatusBar { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+.cardStatusBar p { margin: 0; }
 #language { width: min(12em, 60%); margin: 0; }
 #clipStats { font-size: .9rem; font-variant-numeric: tabular-nums; }
-.transport { display: flex; gap: 8px; margin-bottom: 10px; }
+.transport { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tableScroll { overflow-x: auto; }
 .recordingCard { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 4px; margin-block: 8px; }
 .tableScroll .recordingToggle { display: grid; place-items: center; margin-left: auto; width: 40px; height: 40px; padding: 0; font-size: 26px; line-height: 1; border: 0; background: transparent; color: inherit; cursor: pointer; }
@@ -93,9 +121,21 @@ button:disabled, select:disabled, input:disabled { opacity: .58; cursor: default
 .recordingTracks tr:not(:last-child) td:first-child::after { top: 50%; bottom: 0; }
 dialog { width: min(320px, 90vw); padding: 20px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); }
 dialog::backdrop { background: rgb(20 20 35 / 35%); }
-.recordingsHeading, .recordingTitle { display: flex; align-items: baseline; gap: 6px; }
-.recordingsHeading { justify-content: space-between; }
-.recordingTitle { padding: 4px 6px; overflow-wrap: anywhere; }
+.logSettings { margin-top: 12px; }
+.logSettings .exportLink { margin-top: 6px; padding-inline: 0; font-size: .9rem; }
+#advancedTranscript { width: min(430px, 92vw); }
+#exportOptions { margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+#exportOptions legend, #exportStatus { color: var(--muted); font-size: .9rem; }
+.exportFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.exportChecks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; }
+.exportChecks label { font-weight: 400; }
+.exportChecks input { accent-color: var(--primary); }
+#exportStatus { padding: 8px 10px; margin: 14px 0; background: var(--panel); border-radius: 6px; overflow-wrap: anywhere; }
+.exportLink { color: var(--primary); text-decoration: underline; border: none; background: transparent; }
+.recordingActions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#recordingPages:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#recordingPageStatus { color: var(--muted); font-size: .9rem; }
+.recordingTitle { display: flex; align-items: baseline; gap: 6px; padding: 4px 6px; overflow-wrap: anywhere; }
 .recordingTitle button { border: 0; background: transparent; padding: 2px 6px; }
 #recordingName { box-sizing: border-box; width: 100%; font: inherit; }
 .tableScroll button { padding: .25em; font: inherit; }

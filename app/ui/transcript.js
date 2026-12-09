@@ -1,3 +1,5 @@
+import {t} from "./i18n.js";
+
 export function clockTime(seconds) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }
@@ -12,20 +14,31 @@ function stamp(ms, exact = false) {
   return exact ? `${time}.${String(ms % 1000).padStart(3, "0")}` : time;
 }
 
-export function transcriptLine(phrase) {
-  const notes = [phrase.speaker_reason, phrase.unconfirmed && "Best effort"].filter(Boolean);
-  const speaker = notes.length ? `${phrase.speaker} (${notes.join("; ")})` : phrase.speaker;
+function speakerLabel(label) {
+  const match = /^(Local mic|Playback) · (?:Speaker (\d+)|Unknown)$/.exec(label);
+  if (!match) return label;
+  return `${t(match[1])} · ${match[2] ? t("Speaker {id}", {id: match[2]}) : t("Unknown")}`;
+}
+
+export function transcriptLine(phrase, {format = "txt", showSpeaker = true, showTimes = true} = {}) {
+  const notes = [phrase.speaker_reason && t(phrase.speaker_reason), phrase.unconfirmed && t("Best effort")].filter(Boolean);
+  const name = speakerLabel(phrase.speaker);
+  const speaker = notes.length ? `${name} (${notes.join("; ")})` : name;
   const disputed = new Set(phrase.uncertain_words);
   let word = 0;
   const text = phrase.text.replace(/\S+/gu, token => disputed.has(word++) ? `[${token}]` : token);
-  return `${clockTime(phrase.start_ms / 1000)}–${clockTime(phrase.end_ms / 1000)} · ${speaker}: ${text}`;
+  const time = showTimes ? `${stamp(phrase.start_ms)}–${stamp(phrase.end_ms)}` : "";
+  const markdown = value => value.replace(/([\\`*_{}\[\]()<>#+.!|~&$=-])/gu, "\\$1");
+  const label = showSpeaker && speaker ? (format === "md" ? `**${markdown(speaker)}:**` : `${speaker}:`) : "";
+  const prefix = [time, label].filter(Boolean).join(" · ");
+  return [prefix, format === "md" ? markdown(text) : text].filter(Boolean).join(" ");
 }
 
 function phraseText(phrase, draft) {
   const span = document.createElement("span");
   if (draft) {
     span.className = "draft";
-    span.title = "Draft";
+    span.title = t("Draft");
   }
   const uncertain = new Set(phrase.uncertain_words);
   let word = 0;
@@ -37,7 +50,7 @@ function phraseText(phrase, draft) {
     if (phrase.unconfirmed || uncertain.has(word)) {
       const mark = document.createElement("span");
       mark.className = "uncertainWord";
-      mark.title = phrase.unconfirmed ? "Not confirmed by two updates" : "Changed between Whisper updates";
+      mark.title = phrase.unconfirmed ? t("Not confirmed by two updates") : t("Changed between Whisper updates");
       mark.textContent = token;
       span.append(mark);
     } else {
@@ -53,14 +66,14 @@ function drawPassage(list, group, open) {
   const details = document.createElement("details");
   details.open = open;
   const header = document.createElement("summary");
-  header.textContent = `${stamp(group.start)}–${stamp(group.end)} · ${group.speaker}`;
-  header.title = "Show original phrase times and speaker details";
+  header.textContent = `${stamp(group.start)}–${stamp(group.end)} · ${speakerLabel(group.speaker)}`;
+  header.title = t("Show original phrase times and speaker details");
   details.append(header);
   const text = document.createElement("p");
   for (const {phrase, track} of group.entries) {
     const draft = track !== undefined;
     const detail = document.createElement("div");
-    const notes = [draft && "Draft", phrase.unconfirmed && "Best effort", phrase.speaker_reason].filter(Boolean);
+    const notes = [draft && t("Draft"), phrase.unconfirmed && t("Best effort"), phrase.speaker_reason && t(phrase.speaker_reason)].filter(Boolean);
     detail.textContent = `${stamp(phrase.start_ms, true)}–${stamp(phrase.end_ms, true)}${notes.length ? ` · ${notes.join(" · ")}` : ""}: ${phrase.text}`;
     details.append(detail);
     if (text.childElementCount) text.append(" ");

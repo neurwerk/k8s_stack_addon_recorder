@@ -1,3 +1,5 @@
+import {locale} from "./i18n.js";
+
 // Whisper large-v3 tokenizer language codes. Keep model tokens (notably "jw")
 // as values; use the system's language names only for display.
 const whisperLanguages = `
@@ -8,9 +10,9 @@ const whisperLanguages = `
 `.trim().split(/\s+/);
 
 const languageSelect = document.getElementById("language");
-const languageNames = new Intl.DisplayNames(["en"], {type: "language"});
+const languageNames = new Intl.DisplayNames([locale], {type: "language"});
 const languageOptions = whisperLanguages.map(code => new Option(languageNames.of(code), code));
-languageOptions.sort((a, b) => a.text.localeCompare(b.text, "en"));
+languageOptions.sort((a, b) => a.text.localeCompare(b.text, locale));
 languageSelect.append(...languageOptions);
 languageSelect.value = "";
 document.getElementById("archiveLanguage").append(...languageOptions.map(option => option.cloneNode(true)));
