@@ -14,6 +14,7 @@ done
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/neurwerk-record -output "$contents/MacOS/neurwerk-record"
 lipo "$contents/MacOS/neurwerk-record" -verify_arch arm64 x86_64
 cp macos/Info.plist "$contents/Info.plist"
+cp icons/Recorder.icns "$contents/Resources/Recorder.icns"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$contents/Info.plist"
 plutil -replace CFBundleVersion -string "$VERSION" "$contents/Info.plist"
 python3 packaging/notices.py aarch64-apple-darwin "$contents/Resources/Third Party Notices.txt"
