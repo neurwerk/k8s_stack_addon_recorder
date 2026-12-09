@@ -34,7 +34,7 @@ metadata = json.loads(run("cargo", "metadata", "--locked", "--features", "direct
 notices = contents / "Resources/Third Party Notices.txt"
 notices.parent.mkdir(parents=True, exist_ok=True)
 with notices.open("w") as out:
-    print((root / "backend/LICENSES/pipecat-demo-BSD-2-Clause.txt").read_text(), file=out)
+    print((root / "LICENSES/pipecat-demo-BSD-2-Clause.txt").read_text(), file=out)
     for package in sorted(metadata["packages"], key=lambda p: p["name"]):
         if not package["source"] and package["name"] == "neurwerk-record":
             continue

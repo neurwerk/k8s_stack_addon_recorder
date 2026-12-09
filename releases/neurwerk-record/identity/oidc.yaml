@@ -18,4 +18,4 @@ spec:
     k8sTools:
       image: ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79
     clientSecret: {name: neurwerk-record-oidc, key: clientSecret}
-    authentication: {clientId: neurwerk-record-api, clientType: confidential, mode: login-only}
+    authentication: {clientId: neurwerk-record-downloads, clientType: confidential, mode: login-only}

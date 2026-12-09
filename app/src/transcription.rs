@@ -1,10 +1,9 @@
 use crate::{
     Preview,
     clip::TrackReader,
-    protocol::{Identity, Phrase, SEGMENT, Start},
+    protocol::{Identity, Phrase},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -16,11 +15,6 @@ use tokio::{
     sync::watch,
     time::timeout,
 };
-use tokio_tungstenite::{
-    connect_async_with_config,
-    tungstenite::{Message, client::IntoClientRequest, protocol::WebSocketConfig},
-};
-
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -28,7 +22,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub struct Organization {
     id: String,
     name: String,
-    origin: String,
+    gateway: String,
+    retention: String,
     issuer: String,
     client_id: String,
 }
@@ -73,11 +68,12 @@ pub async fn discover_recorder(studio: String) -> Result<Organization> {
         .await
         .map_err(|_| "Invalid recorder discovery document")?;
     let org = discovery.organization;
-    if discovery.version != 1
+    if discovery.version != 2
         || org.id.trim().is_empty()
         || org.name.trim().is_empty()
         || org.client_id.trim().is_empty()
-        || https(&org.origin)?.path() != "/"
+        || org.retention.trim().is_empty()
+        || https(&org.gateway)?.path() != "/"
     {
         return Err("Unsupported recorder settings");
     }
@@ -173,6 +169,7 @@ struct Discovery {
     issuer: String,
     authorization_endpoint: String,
     token_endpoint: String,
+    userinfo_endpoint: String,
 }
 #[derive(Deserialize)]
 struct Token {
@@ -223,7 +220,7 @@ async fn wait_for_code(listener: TcpListener, state: &str) -> Result<String> {
     }
 }
 
-async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url)> {
+async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url, Url)> {
     let client = http()?;
     let issuer = https(issuer_url)?;
     let discovery: Discovery = client
@@ -241,7 +238,9 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url)
         .map_err(|_| "Invalid sign-in metadata")?;
     let mut browser = https(&discovery.authorization_endpoint)?;
     let token_url = https(&discovery.token_endpoint)?;
-    if discovery.issuer != issuer_url
+    let userinfo_url = https(&discovery.userinfo_endpoint)?;
+    if userinfo_url.origin() != issuer.origin()
+        || discovery.issuer != issuer_url
         || browser.origin() != issuer.origin()
         || token_url.origin() != issuer.origin()
     {
@@ -306,25 +305,32 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url)
     if !token.token_type.eq_ignore_ascii_case("bearer") || token.access_token.is_empty() {
         return Err("Invalid access token");
     }
-    Ok((token, token_url))
+    Ok((token, token_url, userinfo_url))
 }
 
 async fn login(org: Organization) -> Result<(Account, Identity)> {
-    let (token, token_url) = browser_token(&org.issuer, &org.client_id).await?;
-    let profile: Identity = http()?
-        .get(https(&org.origin)?.join("/v1/profile").unwrap())
+    let (token, token_url, userinfo_url) = browser_token(&org.issuer, &org.client_id).await?;
+    #[derive(Deserialize)]
+    struct UserInfo {
+        sub: String,
+        preferred_username: Option<String>,
+    }
+    let user: UserInfo = http()?
+        .get(userinfo_url)
         .bearer_auth(&token.access_token)
         .send()
         .await
-        .map_err(|_| "Recorder backend unavailable")?
+        .map_err(|_| "Sign-in server unavailable")?
         .error_for_status()
-        .map_err(|_| "Account is not authorized for this recorder")?
+        .map_err(|_| "Sign-in session rejected")?
         .json()
         .await
-        .map_err(|_| "Invalid recorder settings")?;
-    if profile.organization != org.id || profile.retention.trim().is_empty() {
-        return Err("Recorder organization or retention policy mismatch");
-    }
+        .map_err(|_| "Invalid identity response")?;
+    let profile = Identity {
+        user: user.preferred_username.unwrap_or(user.sub),
+        organization: org.id.clone(),
+        retention: org.retention.clone(),
+    };
     Ok((
         Account {
             org,
@@ -407,7 +413,7 @@ pub async fn gateway_sign_in(client_id: String, accounts: State<'_, Accounts>) -
     if client_id.trim().is_empty() {
         return Err("Enter the registered desktop client ID");
     }
-    let (token, _) = browser_token(&issuer, client_id.trim()).await?;
+    let (token, _, _) = browser_token(&issuer, client_id.trim()).await?;
     accounts.0.lock().unwrap().gateway_token = Some((whisper, speakers, token.access_token));
     Ok(())
 }
@@ -485,7 +491,34 @@ pub async fn transcribe_direct(
     let mut job = accounts.begin_transcription()?;
     let app = webview.app_handle().clone();
     let preview = app.state::<Mutex<Preview>>();
-    let input = if let Some(progress) = progress {
+    let input = transcription_input(&app, &preview, webview, filename, progress, &language)?;
+    let token = if let Some((whisper, speakers, _, _)) = development_gateway()? {
+        if settings.whisper_url != whisper || settings.diar_url != speakers {
+            return Err("Gateway URLs changed. Review the configured gateway before signing in.");
+        }
+        let session = accounts.0.lock().unwrap();
+        let (_, _, token) = session
+            .gateway_token
+            .as_ref()
+            .filter(|(w, s, _)| w == &whisper && s == &speakers)
+            .ok_or("Sign in to the gateway before transcribing")?;
+        Some(token.clone())
+    } else {
+        None
+    };
+    let endpoints = crate::direct::development_endpoints(app, &settings, token).await?;
+    crate::direct::upload(&settings, endpoints, input, language, rows, &mut job).await
+}
+
+fn transcription_input(
+    app: &tauri::AppHandle,
+    preview: &Mutex<Preview>,
+    webview: tauri::Webview,
+    filename: Option<String>,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+    language: &Option<String>,
+) -> Result<crate::direct::Input> {
+    Ok(if let Some(progress) = progress {
         let recording = preview.lock().unwrap().recording.clone();
         let (created, offset) = {
             let mut slot = recording.lock().unwrap();
@@ -507,57 +540,61 @@ pub async fn transcribe_direct(
             progress: progress.channel_on(webview),
         })
     } else {
-        crate::direct::Input::Batch(batch_tracks(&app, &preview, filename)?)
-    };
-    let token = if let Some((whisper, speakers, _, _)) = development_gateway()? {
-        if settings.whisper_url != whisper || settings.diar_url != speakers {
-            return Err("Gateway URLs changed. Review the configured gateway before signing in.");
-        }
-        let session = accounts.0.lock().unwrap();
-        let (_, _, token) = session
-            .gateway_token
-            .as_ref()
-            .filter(|(w, s, _)| w == &whisper && s == &speakers)
-            .ok_or("Sign in to the gateway before transcribing")?;
-        Some(token.clone())
-    } else {
-        None
-    };
-    crate::direct::upload(app, &settings, input, language, rows, &mut job, token).await
+        crate::direct::Input::Batch(batch_tracks(app, preview, filename)?)
+    })
 }
 
-async fn receive_text(
-    socket: &mut tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-) -> Result<String> {
-    timeout(Duration::from_secs(100), async {
-        loop {
-            match socket.next().await {
-                Some(Ok(Message::Text(text))) => return Ok(text.to_string()),
-                Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                _ => return Err("Transcription interrupted; results may be incomplete"),
-            }
+async fn access_token(accounts: &Accounts, account: &Account) -> Result<String> {
+    Ok(if let Some(refresh) = &account.refresh_token {
+        let response = http()?
+            .post(account.token_url.clone())
+            .form(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", account.org.client_id.as_str()),
+                ("refresh_token", refresh.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|_| "Sign-in server unavailable")?;
+        let renewed: Token = response
+            .error_for_status()
+            .map_err(|_| "Cannot renew sign-in. Sign out and sign in again.")?
+            .json()
+            .await
+            .map_err(|_| "Invalid token response")?;
+        if !renewed.token_type.eq_ignore_ascii_case("bearer") || renewed.access_token.is_empty() {
+            return Err("Invalid access token");
         }
+        let mut session = accounts.0.lock().unwrap();
+        let current = session
+            .account
+            .as_mut()
+            .filter(|a| a.org == account.org && a.token == account.token)
+            .ok_or("Sign-in changed; transcription stopped")?;
+        current.token = renewed.access_token.clone();
+        if renewed.refresh_token.is_some() {
+            current.refresh_token = renewed.refresh_token;
+        }
+        renewed.access_token
+    } else {
+        account.token.clone()
     })
-    .await
-    .map_err(|_| "Recorder response timed out")?
 }
 
 #[tauri::command]
 pub async fn transcribe(
-    app: tauri::AppHandle,
+    webview: tauri::Webview,
     filename: Option<String>,
     language: Option<String>,
     confirmed: bool,
     rows: Channel<Vec<Phrase>>,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
     accounts: State<'_, Accounts>,
-    preview: State<'_, Mutex<Preview>>,
 ) -> Result<()> {
+    use tauri::Manager;
     if !confirmed {
         return Err("Participant consent is required");
     }
-    let mut tracks = batch_tracks(&app, &preview, filename)?;
     let mut job = accounts.begin_transcription()?;
     let account = accounts
         .0
@@ -566,101 +603,30 @@ pub async fn transcribe(
         .account
         .clone()
         .ok_or("Sign in before transcribing")?;
-    let mut url = https(&account.org.origin)?.join("/v1/batch").unwrap();
-    url.set_scheme("wss")
-        .map_err(|_| "Invalid recorder endpoint")?;
-    job.until_cancelled(async {
-        let token = if let Some(refresh) = &account.refresh_token {
-            let response = http()?
-                .post(account.token_url)
-                .form(&[
-                    ("grant_type", "refresh_token"),
-                    ("client_id", account.org.client_id.as_str()),
-                    ("refresh_token", refresh.as_str()),
-                ])
-                .send()
-                .await
-                .map_err(|_| "Sign-in server unavailable")?;
-            let renewed: Token = response
-                .error_for_status()
-                .map_err(|_| "Cannot renew sign-in. Sign out and sign in again.")?
-                .json()
-                .await
-                .map_err(|_| "Invalid token response")?;
-            if !renewed.token_type.eq_ignore_ascii_case("bearer") || renewed.access_token.is_empty()
-            {
-                return Err("Invalid access token");
-            }
-            let mut session = accounts.0.lock().unwrap();
-            let current = session
-                .account
-                .as_mut()
-                .filter(|a| a.org == account.org && a.token == account.token)
-                .ok_or("Sign-in changed; transcription stopped")?;
-            current.token = renewed.access_token.clone();
-            if renewed.refresh_token.is_some() {
-                current.refresh_token = renewed.refresh_token;
-            }
-            renewed.access_token
-        } else {
-            account.token
-        };
-        let mut request = url
-            .as_str()
-            .into_client_request()
-            .map_err(|_| "Invalid recorder endpoint")?;
-        request.headers_mut().insert(
-            "authorization",
-            format!("Bearer {token}")
-                .parse()
-                .map_err(|_| "Invalid sign-in session")?,
-        );
-        let limits = WebSocketConfig::default()
-            .max_message_size(Some(1024 * 1024))
-            .max_frame_size(Some(1024 * 1024));
-        let (mut ws, _) = timeout(
-            Duration::from_secs(20),
-            connect_async_with_config(request, Some(limits), false),
-        )
-        .await
-        .map_err(|_| "Connection timed out")?
-        .map_err(|_| "Cannot connect to recorder backend; check sign-in and network")?;
-        let start = serde_json::to_string(&Start {
-            version: 1,
-            language,
-        })
-        .map_err(|_| "Invalid session settings")?;
-        ws.send(Message::Text(start.into()))
-            .await
-            .map_err(|_| "Recorder disconnected")?;
-        if receive_text(&mut ws).await? != "ready" {
-            return Err("Recorder could not start the inference session");
-        }
-        loop {
-            // Read only the next pair of segments; never load the whole meeting.
-            let [mic, remote] = read_segment(&mut tracks, SEGMENT).await?;
-            if mic.is_empty() && remote.is_empty() {
-                break;
-            }
-            let mut packet = (mic.len() as u32).to_le_bytes().to_vec();
-            packet.extend(mic);
-            packet.extend(remote);
-            ws.send(Message::Binary(packet.into()))
-                .await
-                .map_err(|_| "Upload interrupted")?;
-            let result = receive_text(&mut ws).await?;
-            let phrases: Vec<Phrase> = serde_json::from_str(&result)
-                .map_err(|_| "Transcription failed; results may be incomplete")?;
-            rows.send(phrases).map_err(|_| "Transcript window closed")?;
-        }
-        ws.send(Message::Text("finish".into()))
-            .await
-            .map_err(|_| "Recorder disconnected")?;
-        if receive_text(&mut ws).await? != "done" {
-            return Err("Transcript incomplete");
-        }
-        let _ = ws.close(None).await;
-        Ok(())
-    })
-    .await
+    let gateway = https(&account.org.gateway)?;
+    let whisper = gateway
+        .join("/self-hosted/api/v1/audio/transcriptions")
+        .unwrap();
+    let mut diar = gateway
+        .join("/self-hosted/api/v1/audio/diarization/stream")
+        .unwrap();
+    diar.set_scheme("wss").unwrap();
+    let settings = crate::direct::Settings::gateway(whisper.into(), diar.into());
+    let token = access_token(&accounts, &account).await?;
+    let endpoints = crate::inference::Endpoints {
+        whisper_url: settings.whisper_url.clone(),
+        diar_url: settings.diar_url.clone(),
+        whisper_key: token.clone(),
+        diar_key: token,
+    };
+    let app = webview.app_handle().clone();
+    let input = transcription_input(
+        &app,
+        &app.state::<Mutex<Preview>>(),
+        webview,
+        filename,
+        progress,
+        &language,
+    )?;
+    crate::direct::upload(&settings, endpoints, input, language, rows, &mut job).await
 }

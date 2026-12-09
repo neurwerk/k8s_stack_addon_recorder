@@ -59,7 +59,6 @@ impl Clip {
         })
     }
 
-    #[cfg(feature = "direct-transcription")]
     pub fn live_reader(
         &self,
         base: u64,
@@ -474,11 +473,8 @@ impl Drop for Clip {
 }
 
 pub struct Recording {
-    #[cfg(feature = "direct-transcription")]
     pub live_language: Option<String>,
-    #[cfg(feature = "direct-transcription")]
     pub live_limit: Option<[u64; 2]>,
-    #[cfg(feature = "direct-transcription")]
     pub created: Instant,
     pub tracks: [Clip; 2],
     pub error: Option<String>,
@@ -501,11 +497,8 @@ impl Recording {
         std::fs::create_dir_all(dir).map_err(|_| "Cannot create the recordings folder.")?;
         let name = Self::new_name()?;
         Ok(Self {
-            #[cfg(feature = "direct-transcription")]
             live_language: None,
-            #[cfg(feature = "direct-transcription")]
             live_limit: None,
-            #[cfg(feature = "direct-transcription")]
             created: Instant::now(),
             tracks: [
                 Clip::new(dir, &format!("{name} Mic.wav"), PlaybackQuality::Native)?,

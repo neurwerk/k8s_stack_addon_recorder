@@ -131,7 +131,10 @@ pub async fn whisper(
         .file_name("segment.wav")
         .mime_str("audio/wav")
         .map_err(|_| "Invalid audio format")?;
-    let model = if cfg.whisper_url.ends_with("/self-hosted/api/v1/audio/transcriptions") {
+    let model = if cfg
+        .whisper_url
+        .ends_with("/self-hosted/api/v1/audio/transcriptions")
+    {
         "self-hosted/stt-general"
     } else {
         "Systran/faster-whisper-large-v3"
@@ -224,15 +227,24 @@ impl Diarization {
                         "The speaker endpoint refused permission (HTTP 403)."
                     }
                 }
-                tokio_tungstenite::tungstenite::Error::Http(r) if matches!(r.status().as_u16(), 429 | 503) => "Speaker service is busy.",
+                tokio_tungstenite::tungstenite::Error::Http(r)
+                    if matches!(r.status().as_u16(), 429 | 503) =>
+                {
+                    "Speaker service is busy."
+                }
                 tokio_tungstenite::tungstenite::Error::Io(io) => match io.kind() {
                     std::io::ErrorKind::PermissionDenied => Self::DENIED,
-                    std::io::ErrorKind::HostUnreachable | std::io::ErrorKind::NetworkUnreachable => Self::UNREACHABLE,
-                    std::io::ErrorKind::ConnectionRefused => "The speaker endpoint refused the TCP connection. Check its port.",
+                    std::io::ErrorKind::HostUnreachable
+                    | std::io::ErrorKind::NetworkUnreachable => Self::UNREACHABLE,
+                    std::io::ErrorKind::ConnectionRefused => {
+                        "The speaker endpoint refused the TCP connection. Check its port."
+                    }
                     std::io::ErrorKind::TimedOut => "The speaker connection timed out.",
                     _ => "Speaker connection failed before the WebSocket handshake.",
                 },
-                tokio_tungstenite::tungstenite::Error::Http(_) => "Speaker service rejected the WebSocket connection.",
+                tokio_tungstenite::tungstenite::Error::Http(_) => {
+                    "Speaker service rejected the WebSocket connection."
+                }
                 _ => "Speaker service could not establish a WebSocket connection.",
             })?;
         Ok(ws)
@@ -390,7 +402,6 @@ impl Diarization {
         Ok(std::mem::take(&mut self.events))
     }
 
-    #[cfg(feature = "direct-transcription")]
     async fn resume(&mut self, cfg: &Endpoints) -> Result<()> {
         let _ = self.ws.close(None).await;
         self.ws = Self::connect(cfg).await?;
@@ -546,7 +557,6 @@ pub struct TrackSpeakers {
     playback: Diarization,
 }
 
-#[cfg(feature = "direct-transcription")]
 #[derive(Default)]
 pub struct LiveSpeaker {
     session: Option<Diarization>,
@@ -557,7 +567,6 @@ pub struct LiveSpeaker {
     pub finalized: u64,
 }
 
-#[cfg(feature = "direct-transcription")]
 impl LiveSpeaker {
     pub async fn open(cfg: &Endpoints) -> Self {
         let mut track = Self::default();

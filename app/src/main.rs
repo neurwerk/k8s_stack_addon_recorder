@@ -1,8 +1,6 @@
 mod clip;
 mod diagnostics;
-#[cfg(feature = "direct-transcription")]
 mod direct;
-#[cfg(feature = "direct-transcription")]
 #[path = "../shared/inference.rs"]
 mod inference;
 #[path = "../shared/protocol.rs"]
@@ -740,7 +738,6 @@ fn recording_status(state: State<'_>) -> RecordingStatus {
     RecordingStatus::default()
 }
 
-#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 fn set_live_language(state: State<'_>, language: Option<String>) -> Result<(), String> {
     let preview = state.lock().unwrap();
@@ -749,7 +746,6 @@ fn set_live_language(state: State<'_>, language: Option<String>) -> Result<(), S
     Ok(())
 }
 
-#[cfg(feature = "direct-transcription")]
 #[tauri::command]
 fn finish_live(state: State<'_>) {
     let preview = state.lock().unwrap();
@@ -866,9 +862,7 @@ fn main() {
             play_saved,
             saved_playing,
             download_recording,
-            #[cfg(feature = "direct-transcription")]
             finish_live,
-            #[cfg(feature = "direct-transcription")]
             set_live_language,
             transcription::discover_recorder,
             transcription::direct_transcription_enabled,
