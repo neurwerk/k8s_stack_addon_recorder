@@ -1,5 +1,9 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod clip;
 mod diagnostics;
+mod support;
+use support::Event;
 use diagnostics::Level;
 mod direct;
 #[path = "../shared/inference.rs"]
@@ -25,6 +29,18 @@ use std::{
 };
 use tauri::Manager;
 
+fn open_system_link(link: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    let open = std::process::Command::new("/usr/bin/open").arg(link).status();
+    #[cfg(windows)]
+    let open = std::process::Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", link])
+        .status();
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let open = std::process::Command::new("xdg-open").arg(link).status();
+    open.is_ok_and(|s| s.success())
+}
+
 fn backends() -> Backends {
     Backends {
         macos: vec![BackendId::CoreAudio],
@@ -35,6 +51,7 @@ fn backends() -> Backends {
 fn inventory() -> Result<TargetCatalog, String> {
     let query = DiscoveryQuery::all_for_os(PlatformOs::current()).with_backends(backends());
     let catalog = audio::discover_query(&query).map_err(|e| {
+        support::record(Event::SourceDiscoveryFailed);
         diagnostics::event(Level::Error, format_args!("source_discovery_failed"));
         format!("Cannot list audio sources: {e}")
     })?;
@@ -206,6 +223,7 @@ fn measure(
     let mut capture = match opened {
         Ok(c) => c,
         Err(audio::CapabilityError::ServerUnavailable) => {
+            support::record(Event::ServerUnavailable(track_index));
             diagnostics::event(Level::Error, format_args!(
                 "track={track} open_failed reason=server_unavailable"
             ));
@@ -216,12 +234,13 @@ fn measure(
             return;
         }
         Err(e) => {
-            let reason = match &e {
-                audio::CapabilityError::PermissionDenied => "permission_denied",
-                audio::CapabilityError::DeviceUnavailable => "device_unavailable",
-                audio::CapabilityError::NoSuchProcess => "no_such_process",
-                _ => "other_open_error",
+            let (reason, event) = match &e {
+                audio::CapabilityError::PermissionDenied => ("permission_denied", Event::PermissionDenied(track_index)),
+                audio::CapabilityError::DeviceUnavailable => ("device_unavailable", Event::DeviceUnavailable(track_index)),
+                audio::CapabilityError::NoSuchProcess => ("no_such_process", Event::OpenFailed(track_index)),
+                _ => ("other_open_error", Event::OpenFailed(track_index)),
             };
+            support::record(event);
             diagnostics::event(Level::Error, format_args!("track={track} open_failed reason={reason}"));
             update(
                 0.,
@@ -247,6 +266,7 @@ fn measure(
         track_index == 1 && request.targets()[0].kind() == audio::TargetKind::DefaultOutput;
     while !cancel.load(Ordering::Acquire) {
         let Ok(block) = capture.read(960, Duration::from_millis(100)) else {
+            support::record(Event::ReadError(track_index));
             diagnostics::event(Level::Error, format_args!("track={track} read_error"));
             update(0., "Interrupted — stop and select the source again.");
             break;
@@ -259,6 +279,7 @@ fn measure(
                 "track={track} stream_ended reason={:?}",
                 block.reason
             ));
+            support::record(Event::StreamEnded(track_index));
             update(0., "Interrupted — source ended. Stop and reselect.");
             break;
         }
@@ -419,6 +440,7 @@ async fn import_recording(app: tauri::AppHandle, title: Option<String>, filter: 
     else {
         return Ok(());
     };
+    support::record(Event::Import);
     let dir = recordings_dir(&app)?;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let source = source.path();
@@ -484,6 +506,7 @@ fn play_saved(
     name: String,
     combined: bool,
 ) -> Result<(), String> {
+    support::record(Event::Playback);
     let mut preview = state.lock().unwrap();
     if preview.is_capturing() {
         return Err("Stop capture before playing.".into());
@@ -616,6 +639,7 @@ async fn start(
     playback_quality: Option<clip::PlaybackQuality>,
     state: State<'_>,
 ) -> Result<(), String> {
+    support::record(if record { Event::Record } else { Event::Preview });
     diagnostics::event(Level::Info, format_args!("preview_start_requested"));
     let c = inventory()?;
     let input = if mic == "follow" {
@@ -697,6 +721,7 @@ async fn start(
 
 #[tauri::command]
 fn play(state: State<'_>) -> Result<(), String> {
+    support::record(Event::Playback);
     let preview = state.lock().unwrap();
     if preview.is_capturing() {
         return Err("Stop capture before playing.".into());
@@ -790,6 +815,7 @@ fn levels(state: State<'_>) -> Vec<Meter> {
 
 #[tauri::command]
 async fn stop(state: State<'_>) -> Result<(), String> {
+    support::record(Event::Stop);
     diagnostics::event(Level::Info, format_args!("preview_stop_requested"));
     state.lock().unwrap().stop();
     Ok(())
@@ -838,6 +864,7 @@ fn main() {
                 });
                 return Ok(());
             }
+            support::start(&app.path().app_log_dir()?);
             use tauri::menu::{Menu, MenuItem};
             let show = MenuItem::with_id(
                 app,
@@ -893,6 +920,9 @@ fn main() {
             diagnostics::logging_settings,
             diagnostics::set_log_level,
             diagnostics::open_log_folder,
+            support::report,
+            support::open_draft,
+            support::ui_failure,
             #[cfg(debug_assertions)]
             restart,
             play,
@@ -943,6 +973,9 @@ fn main() {
             ) {
                 let state = app.state::<Mutex<Preview>>();
                 state.lock().unwrap().clear();
+                if matches!(event, tauri::RunEvent::Exit) {
+                    support::finish();
+                }
             }
         });
 }

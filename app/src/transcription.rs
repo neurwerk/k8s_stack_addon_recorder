@@ -174,6 +174,7 @@ impl Accounts {
             return Err("A transcription is already running");
         }
         let (sender, cancel) = watch::channel(false);
+        crate::support::record(crate::support::Event::Transcribe);
         session.cancel = Some(sender);
         Ok(ActiveTranscription {
             accounts: self,
@@ -318,19 +319,8 @@ async fn browser_token(issuer_url: &str, client_id: &str) -> Result<(Token, Url,
         ("code_challenge", &challenge),
         ("code_challenge_method", "S256"),
     ]);
-    #[cfg(target_os = "macos")]
-    let open = std::process::Command::new("/usr/bin/open")
-        .arg(browser.as_str())
-        .status();
-    #[cfg(target_os = "windows")]
-    let open = std::process::Command::new("rundll32.exe")
-        .args(["url.dll,FileProtocolHandler", browser.as_str()])
-        .status();
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let open = std::process::Command::new("xdg-open")
-        .arg(browser.as_str())
-        .status();
-    if !open.is_ok_and(|s| s.success()) {
+    crate::support::record(crate::support::Event::SignIn);
+    if !crate::open_system_link(browser.as_str()) {
         return Err("Could not open the system browser");
     }
     let code = timeout(Duration::from_secs(150), wait_for_code(listener, &state))

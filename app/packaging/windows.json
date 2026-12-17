@@ -3,6 +3,12 @@
     "active": true,
     "icon": ["icons/icon.ico"],
     "resources": ["Third Party Notices.txt"],
+    "windows": {
+      "wix": {
+        "bannerPath": "packaging/banner.bmp",
+        "dialogImagePath": "packaging/dialog.bmp"
+      }
+    },
     "targets": ["msi"]
   }
 }

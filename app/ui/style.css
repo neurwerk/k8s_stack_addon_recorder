@@ -122,6 +122,13 @@ button:disabled, select:disabled, input:disabled { opacity: .58; cursor: default
 dialog { width: min(320px, 90vw); padding: 20px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--surface); }
 dialog::backdrop { background: rgb(20 20 35 / 35%); }
 .logSettings { margin-top: 12px; }
+#supportDialog { width: min(490px, 94vw); }
+#supportDialog h2 { margin-top: 0; }
+#supportDialog summary, #notices summary { cursor: pointer; color: var(--primary); }
+#supportDialog .settingsActions, .logSettings .settingsActions { flex-wrap: wrap; }
+#emailReport { background: var(--accent-fill); color: var(--accent-ink); border-color: var(--primary); }
+#supportStatus, #notices { margin-top: 12px; }
+#reportText, #notices pre { width: 100%; max-height: 32vh; overflow: auto; padding: 8px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; }
 .logSettings .exportLink { margin-top: 6px; padding-inline: 0; font-size: .9rem; }
 #advancedTranscript { width: min(430px, 92vw); }
 #exportOptions { margin: 0; padding: 12px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; }

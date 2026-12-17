@@ -1,4 +1,5 @@
 import {errorMessage, t, translateMarkup} from "./i18n.js";
+import "./support.js";
 import "./settings.js";
 import {clockTime, createPassageUpdater, transcriptLine} from "./transcript.js";
 
