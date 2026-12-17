@@ -45,7 +45,7 @@ spec:
             - name: OAUTH2_PROXY_COOKIE_SECRET
               valueFrom: {secretKeyRef: {name: neurwerk-record-runtime, key: cookieSecret}}
           volumeMounts:
-            {{- range $suffix := list "macos-universal.dmg" "windows-x64.msi" }}
+            {{- range $suffix := list "macos-universal.dmg" "windows-x64.exe" "windows-x64.msi" }}
             {{- $file := printf "neurwerk-record-%s-%s" $r.downloads.version $suffix }}
             - {name: installers, mountPath: /installers/{{ $file }}, subPath: {{ $file }}, readOnly: true}
             {{- end }}
@@ -69,9 +69,10 @@ data:
           neurwerk-record:
             title: neurwerk.record
             description: |
-              <p>Install neurwerk.record and enter your Studio HTTPS address in Settings.</p>
+              <p>Open neurwerk.record and enter your Studio HTTPS address in Settings.</p>
+              <p><a href="/downloads/neurwerk-record/neurwerk-record-{{ $r.downloads.version }}-windows-x64.exe">Windows x64 {{ $r.downloads.version }} (EXE, no installation)</a> · Requires Microsoft Edge WebView2 Runtime.</p>
               <p><a href="/downloads/neurwerk-record/neurwerk-record-{{ $r.downloads.version }}-macos-universal.dmg">macOS {{ $r.downloads.version }} (DMG)</a></p>
-              <p><a href="/downloads/neurwerk-record/neurwerk-record-{{ $r.downloads.version }}-windows-x64.msi">Windows x64 {{ $r.downloads.version }} (MSI)</a></p>
+              <p><a href="/downloads/neurwerk-record/neurwerk-record-{{ $r.downloads.version }}-windows-x64.msi">Windows x64 {{ $r.downloads.version }} (MSI installer)</a></p>
 ---
 apiVersion: v1
 kind: Service

@@ -71,6 +71,7 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           python packaging/notices.py x86_64-pc-windows-msvc 'Third Party Notices.txt'
+          cp 'Third Party Notices.txt' ui/notices.txt
           npm install --prefix "$RUNNER_TEMP/desktop-cli" --no-audit --no-fund @tauri-apps/cli@2.13.0
           "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" build --ci --no-bundle --config packaging/windows.json -- --locked --no-default-features
       - name: Ensure Azure CLI is available on the Mac release runner
@@ -91,7 +92,7 @@ jobs:
           signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
           files: ${{ github.workspace }}\app\target\release\neurwerk-record.exe
-      - name: Package existing executable in MSI
+      - name: Package standalone executable and MSI
         if: runner.os == 'Windows'
         run: |
           "$RUNNER_TEMP/desktop-cli/node_modules/.bin/tauri" bundle --ci --no-binary-patching --bundles msi --config packaging/windows.json
@@ -100,7 +101,17 @@ jobs:
           mkdir -p dist
           suffix=""
           if [[ "$SIGNED" != true ]]; then suffix=-unsigned; fi
+          cp target/release/neurwerk-record.exe "dist/neurwerk-record-$VERSION-windows-x64$suffix.exe"
           cp "${installers[0]}" "dist/neurwerk-record-$VERSION-windows-x64$suffix.msi"
+      - name: Check standalone Windows GUI executable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Get-Item dist\*.exe
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+          if ([BitConverter]::ToUInt16($bytes, $pe + 24 + 68) -ne 2) { throw "Expected a GUI executable without a console" }
+          if ((Get-FileHash $exe.FullName).Hash -ne (Get-FileHash target\release\neurwerk-record.exe).Hash) { throw "Standalone executable mismatch" }
       - name: Sign final MSI
         if: runner.os == 'Windows' && env.SIGNED == 'true'
         uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16 # v1
@@ -130,7 +141,7 @@ jobs:
       - name: Checksum final package
         run: |
           cd dist
-          for file in *.dmg *.msi; do
+          for file in *.dmg *.exe *.msi; do
             [[ -f "$file" ]] || continue
             python -c 'import hashlib,sys; p=sys.argv[1]; print(hashlib.file_digest(open(p,"rb"), "sha256").hexdigest()+"  "+p)' "$file" > "$file.sha256"
           done

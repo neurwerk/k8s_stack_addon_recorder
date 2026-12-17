@@ -12,7 +12,7 @@ spec:
     {{- if .Values.neurwerkRecord.downloads.enabled }}
     - matches:
         - {path: {type: PathPrefix, value: /downloads/neurwerk-record/auth}}
-        {{- range $suffix := list "macos-universal.dmg" "windows-x64.msi" }}
+        {{- range $suffix := list "macos-universal.dmg" "windows-x64.exe" "windows-x64.msi" }}
         - {path: {type: Exact, value: /downloads/neurwerk-record/neurwerk-record-{{ $.Values.neurwerkRecord.downloads.version }}-{{ $suffix }}}}
         {{- end }}
       backendRefs: [{name: neurwerk-record-downloads, namespace: {{ .Release.Namespace }}, port: 8080}]

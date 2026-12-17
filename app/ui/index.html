@@ -63,8 +63,27 @@
 <option value="info">Info (production)</option><option value="debug">Debug (detailed)</option>
 </select>
 <button type="button" class="exportLink" id="openLogFolder">Open log folder</button>
-<output id="loggingStatus" role="status"></output></section>
+<output id="loggingStatus" role="status"></output>
+<div class="settingsActions">
+<button id="reportProblem">Report a problem</button>
+<button id="lastReport" hidden>Previous session report</button>
+</div></section>
+<details id="notices" hidden><summary>Third-party notices</summary><pre></pre></details>
 </main>
+<dialog id="supportDialog" aria-labelledby="supportTitle">
+<h2 id="supportTitle">Report a problem</h2>
+<p id="supportReason" hidden></p>
+<p>Email this report to support@neurwerk.com. You can review the draft before sending.</p>
+<p>No recordings, transcripts or credentials are included.</p>
+<details id="reportDetails"><summary>View diagnostic report</summary>
+<textarea id="reportText" aria-label="Diagnostic report" readonly rows="9"></textarea></details>
+<div class="settingsActions">
+<button id="emailReport">Open email draft</button>
+<button id="copyReport">Copy report</button>
+<button id="closeReport">Close</button>
+</div>
+<output role="status" id="supportStatus"></output>
+</dialog>
 <main id="recorderPage" aria-label="Recorder" hidden>
 <h2 id="captureHeading" class="cardLabel">Capture</h2>
 <section aria-labelledby="captureHeading">
